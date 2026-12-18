@@ -19,8 +19,13 @@ intent_classifier/
 ├── __init__.py        # Публичный API модуля
 ├── __main__.py        # Entry-point для python -m
 ├── intent.py          # Pydantic-модели (CompositeUserIntent)
-├── classifier.py      # GigaChatIntentClassifier — обёртка над GigaChat API
+├── classifier.py      # GigaChatIntentClassifier — обёртка над GigaChat через cloud.ru (OpenAI SDK)
 └── cli.py             # CLI-интерфейс
+```
+
+**Схема вызова:**
+```
+classifier (OpenAI SDK) ──HTTP──> foundation-models.api.cloud.ru/v1 ──> GigaChat-4-708B-A41
 ```
 
 ## Установка
@@ -37,7 +42,7 @@ pip install -r requirements.txt
 from intent_classifier import GigaChatIntentClassifier
 
 classifier = GigaChatIntentClassifier(
-    model_name="GigaChat",
+    model_name="GigaChat/GigaChat-4-708B-A41",  # по умолчанию
     temperature=0.0,
 )
 
@@ -75,7 +80,15 @@ python -m intent_classifier single "query" --temperature 0.0
 
 | Переменная | Описание | Обязательна |
 |---|---|---|
-| `GIGACHAT_TOKEN` | Access-токен для GigaChat API | Да (для реальных запросов) |
+| `GIGACHAT_TOKEN` | API-key с platform.cloud.ru (для OpenAI-совместимого API) | Да (для реальных запросов) |
+
+## API Endpoint
+
+Модель вызывается через OpenAI-совместимый API cloud.ru:
+
+- **Base URL:** `https://foundation-models.api.cloud.ru/v1`
+- **Модель по умолчанию:** `GigaChat/GigaChat-4-708B-A41`
+- **Получение ключа:** зарегистрироваться на [platform.cloud.ru](https://platform.cloud.ru), создать API-key в разделе "Ключи"
 
 ## Контейнеризация
 
@@ -112,12 +125,22 @@ pytest tests/ -v
 ## Текущий статус
 
 - [x] Pydantic-модель CompositeUserIntent
-- [x] GigaChatIntentClassifier (обёртка над API)
+- [x] GigaChatIntentClassifier (OpenAI SDK → cloud.ru)
 - [x] Mock-режим без credentials
 - [x] CLI-интерфейс (single + batch)
 - [x] Пакетные тесты
 - [x] Dockerfile
 - [x] Документация
+- [x] Миграция с GigaChat SDK → OpenAI SDK (cloud.ru)
+
+## Миграция с GigaChat SDK → OpenAI SDK
+
+| Было | Стало |
+|---|---|
+| `gigachat>=3.0.0` | `openai>=1.0.0` |
+| `GigaChat(credentials=token, scope=...)` | `OpenAI(api_key=token, base_url=".../v1")` |
+| `client.chat(messages=..., model=...)` | `client.chat.completions.create(model=..., messages=...)` |
+| `chat.choices[0].message.content` | `response.choices[0].message.content` |
 
 ## Следующие шаги
 

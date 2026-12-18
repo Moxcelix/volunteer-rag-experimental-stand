@@ -1,13 +1,10 @@
 # Intent Classifier — dependencies
 
-# GigaChat SDK
-gigachat>=3.0.0
+# OpenAI SDK (OpenAI-совместимый API для GigaChat через cloud.ru)
+openai>=1.0.0
 
 # Pydantic for data models
 pydantic>=2.0.0,<3.0.0
-
-# HTTP client (used by GigaChat SDK)
-httpx>=0.25.0
 
 # Testing
 pytest>=7.0.0

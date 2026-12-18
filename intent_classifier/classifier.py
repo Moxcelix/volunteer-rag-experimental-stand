@@ -1,5 +1,5 @@
 """
-Intent classifier powered by GigaChat API.
+Intent classifier powered by GigaChat via cloud.ru (OpenAI-compatible API).
 Handles intent classification for single and multi-turn dialogues.
 """
 
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from typing import Sequence
 
 from .intent import CompositeUserIntent, IntentClassificationResult
@@ -33,7 +34,7 @@ CLASSIFICATION_SYSTEM_PROMPT = """\
 - constraints.has_exclusions: есть ли отрицания/исключения (кроме, без, не хочу и т.п.).
 - constraints.has_implicit_preferences: есть ли неявные интересы, которые нужно вывести из контекста.
 - context_dependencies.requires_dialogue_history: нужно ли смотреть историю диалога (анафора, ссылка на прошлое).
-- context_dependencies.requires_user_profile: нужны ли данные профиля пользователя или персональные рекомендации ("что-нибудь для меня?", данные профиля).
+- context_dependencies.requires_user_profile: true для личных данных профиля или запросов на рекомендацию ("порекомендуй", "подбери", "что мне подойдёт").
 
 Верни ТОЛЬКО валидный JSON, без markdown-обёрток, без пояснений.
 """
@@ -52,7 +53,7 @@ class GigaChatIntentClassifier:
 
     def __init__(
         self,
-        model_name: str = "GigaChat-2",
+        model_name: str = "GigaChat/GigaChat-4-708B-A41",
         access_token: str | None = None,
         temperature: float = 0.0,
         strict_json: bool = True,
@@ -64,36 +65,26 @@ class GigaChatIntentClassifier:
 
     # -- internal helpers ---------------------------------------------------
 
-    @staticmethod
-    def _build_client(access_token: str | None):
-        """Lazily import and create GigaChat client."""
+    def _build_client(self, access_token: str | None):
+        """Create OpenAI-compatible client for GigaChat via cloud.ru."""
         try:
-            from gigachat import GigaChat
+            from openai import OpenAI
         except ImportError:  # pragma: no cover
             logger.warning(
-                "GigaChat SDK not installed. Running in mock mode. "
-                "Install with: pip install gigachat"
+                "openai SDK not installed. Running in mock mode. "
+                "Install with: pip install openai"
             )
             return None
 
-        if access_token:
-            return GigaChat(
-                credentials=access_token,
-                scope="GIGACHAT_API_PERS",
-                verify_ssl_certs=False,
-            )
-        # If no token provided, try env var
-        import os
-        token = os.getenv("GIGACHAT_TOKEN")
-        if token:
-            return GigaChat(
-                credentials=token,
-                scope="GIGACHAT_API_PERS",
-                verify_ssl_certs=False,
-            )
-        # No credentials — mock mode
-        logger.warning("No GigaChat credentials provided. Classification will use mock mode.")
-        return None
+        api_key = access_token or os.getenv("GIGACHAT_TOKEN")
+        if not api_key:
+            logger.warning("No GIGACHAT_TOKEN set. Classification will use mock mode.")
+            return None
+
+        return OpenAI(
+            api_key=api_key,
+            base_url="https://foundation-models.api.cloud.ru/v1",
+        )
 
     def _build_user_message(self, query: str, history: Sequence[tuple[str, str]] | None = None) -> str:
         """Build the user prompt, optionally including dialogue history."""
@@ -155,25 +146,19 @@ class GigaChatIntentClassifier:
             return result
 
         try:
-            chat = self._client.chat.create(
-                 {
-                    "messages": [
-                        {"role": "system", "content": CLASSIFICATION_SYSTEM_PROMPT},
-                        {"role": "user", "content": user_message},
-                    ],
-                    "model": self.model_name,
-                    "temperature": self.temperature,
-                }
+            response = self._client.chat.completions.create(
+                model=self.model_name,
+                messages=[
+                    {"role": "system", "content": CLASSIFICATION_SYSTEM_PROMPT},
+                    {"role": "user", "content": user_message},
+                ],
+                temperature=self.temperature,
+                max_tokens=2500,
             )
 
             raw_response = ""
-            if chat and getattr(chat, "messages", None):
-                parts = []
-                for msg in chat.messages:
-                    for part in getattr(msg, "content", None) or []:
-                        if getattr(part, "text", None):
-                            parts.append(part.text)
-                raw_response = "".join(parts)
+            if response and response.choices:
+                raw_response = response.choices[0].message.content or ""
 
             logger.info("GigaChat raw response: %s", raw_response)
 
@@ -184,7 +169,6 @@ class GigaChatIntentClassifier:
                 raw_response=raw_response,
                 model_name=self.model_name,
             )
-
 
         except Exception as exc:
             logger.error("Intent classification failed: %s", exc, exc_info=True)

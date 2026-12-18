@@ -38,7 +38,7 @@ class TestGigaChatIntentClassifier:
 
         classifier = GigaChatIntentClassifier()
 
-        assert classifier.model_name == "GigaChat"
+        assert classifier.model_name == "GigaChat/GigaChat-4-708B-A41"
         assert classifier.temperature == 0.0
         # Client should be None in mock mode
         assert classifier._client is None
@@ -58,7 +58,7 @@ class TestGigaChatIntentClassifier:
         assert isinstance(result, IntentClassificationResult)
         assert result.intent.is_in_scope is False
         assert result.raw_response == "{}"
-        assert result.model_name == "GigaChat"
+        assert result.model_name == "GigaChat/GigaChat-4-708B-A41"
 
     def test_classify_with_history_mock_mode(self):
         """Mock mode should accept history without errors."""

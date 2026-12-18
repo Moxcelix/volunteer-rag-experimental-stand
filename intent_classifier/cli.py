@@ -89,7 +89,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--model", "-m",
-        default="GigaChat-3-Pro",
+        default="GigaChat/GigaChat-4-708B-A41",
         help="GigaChat model name (default: GigaChat-3-Lightning)",
     )
     parser.add_argument(
