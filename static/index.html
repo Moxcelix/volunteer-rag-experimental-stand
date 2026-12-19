@@ -23,11 +23,12 @@ textarea{resize:vertical;min-height:60px}
 .btn-danger{background:#ef4444;color:#fff}
 .btn-sm{padding:4px 10px;font-size:.8rem}
 .tags-input{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
-.tag-chip{background:#e0e7ff;color:#3730a3;padding:3px 10px;border-radius:12px;font-size:.78rem;display:flex;align-items:center;gap:4px}
-.tag-chip select{width:auto;padding:2px 4px;border:none;background:transparent;font-size:.78rem}
+.tag-chip{background:#e0e7ff;color:#3730a3;padding:2px 8px;border-radius:12px;font-size:.72rem;display:inline-block;margin:1px;white-space:nowrap}
 table{width:100%;border-collapse:collapse;font-size:.85rem}
-th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #e5e7eb}
-th{background:#f9fafb;font-weight:600}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #e5e7eb;vertical-align:middle}
+th{background:#f9fafb;font-weight:600;position:sticky;top:0}
+td.tags-cell{white-space:nowrap}
+td.actions-cell{white-space:nowrap;width:120px}
 tr:hover{background:#f0f7ff}
 .actions{display:flex;gap:4px}
 .search-box{display:flex;gap:8px;margin-bottom:12px}
@@ -40,6 +41,27 @@ tr:hover{background:#f0f7ff}
 .stat{background:#fff;border-radius:8px;padding:12px 18px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.06)}
 .stat .num{font-size:1.5rem;font-weight:700;color:#3b82f6}
 .stat .lbl{font-size:.75rem;color:#6b7280}
+/* Pagination */
+.pagination{display:flex;gap:6px;justify-content:center;align-items:center;margin-top:12px}
+.pagination button{padding:4px 12px;border:1px solid #d1d5db;border-radius:6px;background:#fff;cursor:pointer;font-size:.85rem}
+.pagination button:hover:not(:disabled){background:#f0f7ff}
+.pagination button:disabled{opacity:.4;cursor:not-allowed}
+.pagination span{font-size:.85rem;color:#6b7280}
+/* Modal */
+.modal-overlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.4);z-index:1000;justify-content:center;align-items:center}
+.modal-overlay.active{display:flex}
+.modal{background:#fff;border-radius:12px;padding:24px;width:90%;max-width:500px;max-height:90vh;overflow-y:auto;box-shadow:0 4px 20px rgba(0,0,0,.15)}
+.modal h3{margin-bottom:16px;font-size:1.1rem;color:#1a1a1a}
+.modal .form-group{margin-bottom:12px}
+.modal .form-group label{display:block;font-weight:600;margin-bottom:4px;font-size:.85rem}
+.modal .form-group input,.modal .form-group textarea,.modal .form-group select{width:100%;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:.9rem}
+.modal .form-group textarea{resize:vertical;min-height:60px}
+.modal .form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.modal .form-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.modal .tag-select{display:flex;flex-wrap:wrap;gap:6px}
+.modal .tag-select label{display:flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid #d1d5db;border-radius:12px;cursor:pointer;font-size:.82rem;font-weight:400}
+.modal .tag-select input:checked+span{color:#3730a3;font-weight:600}
+.modal .tag-select label:has(input:checked){background:#e0e7ff;border-color:#3730a3}
 </style>
 </head>
 <body>
@@ -73,6 +95,21 @@ tr:hover{background:#f0f7ff}
       </div>
       <div id="searchResults"></div>
     </div>
+    <!-- BATCH IMPORT -->
+    <div class="card" style="grid-column:1/-1">
+      <h2>📥 Пакетная загрузка мероприятий</h2>
+      <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
+        <div style="flex:1;min-width:280px">
+          <label>Файл JSON</label>
+          <input type="file" id="importFile" accept=".json">
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;justify-content:flex-end">
+          <button class="btn btn-primary" onclick="downloadTemplate()">📋 Шаблон</button>
+          <button class="btn btn-success" onclick="doImport()">Загрузить</button>
+        </div>
+      </div>
+      <div id="importResult" style="margin-top:12px"></div>
+    </div>
   </div>
   <!-- EVENTS LIST -->
   <div class="card" style="margin-top:20px">
@@ -82,11 +119,45 @@ tr:hover{background:#f0f7ff}
       <button class="btn btn-success" onclick="seedData()">🌱 Seed</button>
     </div>
     <div style="overflow-x:auto">
-      <table><thead><tr><th>ID</th><th>Название</th><th>Дата</th><th>Место</th><th>Часы</th><th>Теги</th><th>Действия</th></tr></thead>
+      <table><thead><tr><th style="width:100px">ID</th><th>Название</th><th>Дата</th><th>Место</th><th>Часы</th><th class="tags-cell">Теги</th><th class="actions-cell">Действия</th></tr></thead>
       <tbody id="eventsBody"></tbody></table>
+    </div>
+    <div class="pagination" id="pagination"></div>
+  </div>
+</div>
+
+<!-- MODAL -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <h3 id="modalTitle">Редактировать</h3>
+    <input type="hidden" id="m_id">
+    <div class="form-group"><label>Название *</label><input id="m_title" required maxlength="200"></div>
+    <div class="form-group"><label>Описание</label><textarea id="m_desc" maxlength="10000"></textarea></div>
+    <div class="form-row">
+      <div class="form-group"><label>Дата и время</label><input type="datetime-local" id="m_date"></div>
+      <div class="form-group"><label>Место</label><input id="m_loc" maxlength="500"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Часы</label><input type="number" id="m_hours" min="0" value="0"></div>
+      <div class="form-group"><label>Лимит участников</label><input type="number" id="m_limit" min="1" value="10"></div>
+    </div>
+    <div class="form-group">
+      <label>Направления</label>
+      <div class="tag-select" id="m_tags">
+        <label><input type="checkbox" value="tag_eco_1"><span>🌿 Экологическое</span></label>
+        <label><input type="checkbox" value="tag_soc_1"><span>🤝 Социальное</span></label>
+        <label><input type="checkbox" value="tag_evn_1"><span>🎪 Событийное</span></label>
+        <label><input type="checkbox" value="tag_int_1"><span>🧠 Интеллектуальное</span></label>
+        <label><input type="checkbox" value="tag_don_1"><span>🩸 Донорское</span></label>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn" onclick="closeModal()">Отмена</button>
+      <button class="btn btn-primary" onclick="saveEvent()">Сохранить</button>
     </div>
   </div>
 </div>
+
 <div id="status"></div>
 
 <script>
@@ -108,25 +179,42 @@ async function api(method,url,body){
   return data;
 }
 
-async function loadEvents(){
+let currentPage = 1;
+const pageSize = 10;
+
+async function loadEvents(page){
+  if(page) currentPage = page;
   try{
-    const evts=await api('GET',API+'/api/events');
-    document.getElementById('totalCount').textContent=evts.length;
+    const r=await fetch(API+'/api/events?page='+currentPage+'&page_size='+pageSize);
+    const data=await r.json();
+    window._events=data.items;
+    const evts=data.items;
+    document.getElementById('totalCount').textContent=data.total;
     const tbody=document.getElementById('eventsBody');
     tbody.innerHTML=evts.map(e=>`<tr>
-      <td style="font-size:.75rem;max-width:120px;overflow:hidden;text-overflow:ellipsis" title="${e.id}">${e.id.slice(0,8)}</td>
-      <td><strong>${esc(e.title)}</strong><br><small>${esc(e.description?.slice(0,80))}</small></td>
+      <td style="font-size:.7rem;max-width:90px;overflow:hidden;text-overflow:ellipsis" title="${e.id}">${e.id.slice(0,8)}</td>
+      <td><strong>${esc(e.title)}</strong><br><small>${esc(e.description?.slice(0,60))}</small></td>
       <td>${e.date_time?new Date(e.date_time).toLocaleDateString('ru'):'—'}</td>
       <td>${esc(e.location)}</td>
       <td>${e.hours}</td>
-      <td>${(e.tags||[]).map(t=>`<span class="tag-chip">${TAG_LABELS[t]||t}</span>`).join(' ')}</td>
-      <td class="actions">
-        <button class="btn btn-sm btn-primary" onclick="editEvent('${e.id}')">✏️</button>
+      <td class="tags-cell">${(e.tags||[]).map(t=>`<span class="tag-chip">${TAG_LABELS[t]||t}</span>`).join('')}</td>
+      <td class="actions-cell">
+        <button class="btn btn-sm btn-primary" onclick="openModal('${e.id}')">✏️</button>
         <button class="btn btn-sm btn-danger" onclick="deleteEvent('${e.id}')">🗑️</button>
       </td>
     </tr>`).join('');
-    updateStats(evts.length);
+    renderPagination(data);
+    updateStats(data.total);
   }catch(e){toast(e.message,false);}
+}
+
+function renderPagination(data){
+  const el=document.getElementById('pagination');
+  if(data.total_pages<=1){el.innerHTML='';return;}
+  let html=`<button onclick="loadEvents(${data.page-1})" ${data.page<=1?'disabled':''}>←</button>`;
+  html+=`<span>Стр ${data.page} из ${data.total_pages} (${data.total} записей)</span>`;
+  html+=`<button onclick="loadEvents(${data.page+1})" ${data.page>=data.total_pages?'disabled':''}>→</button>`;
+  el.innerHTML=html;
 }
 
 async function seedData(){
@@ -139,7 +227,7 @@ async function updateStats(n){
     const h=await api('GET',API+'/api/health');
     document.getElementById('stats').innerHTML=`
       <div class="stat"><div class="num">${h.events_count}</div><div class="lbl">Событий</div></div>
-      <div class="stat"><div class="num">${h.vector_docs}</div><div class="lbl">Векторов</div></div>
+      <div class="stat"><div class="num">${h.qdrant_points}</div><div class="lbl">Векторов</div></div>
       <div class="stat"><div class="num">${h.embedding}</div><div class="lbl">Embedding</div></div>`;
   }catch{}
 }
@@ -164,24 +252,91 @@ async function deleteEvent(id){
   catch(e){toast(e.message,false);}
 }
 
-async function editEvent(id){
+// --- Modal ---
+
+function openModal(id){
+  const ev=window._events?.find(e=>e.id===id);
+  if(!ev){toast('Не найдено',false);return;}
+  document.getElementById('modalTitle').textContent='✏️ Редактировать';
+  document.getElementById('m_id').value=ev.id;
+  document.getElementById('m_title').value=ev.title;
+  document.getElementById('m_desc').value=ev.description||'';
+  document.getElementById('m_date').value=ev.date_time?ev.date_time.slice(0,16):'';
+  document.getElementById('m_loc').value=ev.location||'';
+  document.getElementById('m_hours').value=ev.hours;
+  document.getElementById('m_limit').value=ev.participation_limit;
+  const checkboxes=document.querySelectorAll('#m_tags input');
+  checkboxes.forEach(cb=>{cb.checked=(ev.tags||[]).includes(cb.value)});
+  document.getElementById('modalOverlay').classList.add('active');
+}
+
+function closeModal(){
+  document.getElementById('modalOverlay').classList.remove('active');
+}
+
+async function saveEvent(){
+  const id=document.getElementById('m_id').value;
+  if(!id){toast('ID не найден',false);return;}
+  const title=document.getElementById('m_title').value.trim();
+  if(!title){toast('Введите название',false);return;}
+  const tags=[...document.querySelectorAll('#m_tags input:checked')].map(cb=>cb.value);
+  if(tags.length===0){toast('Выберите хотя бы один тег',false);return;}
   try{
-    const evts=await api('GET',API+'/api/events');
-    const ev=evts.find(e=>e.id===id);
-    if(!ev)throw new Error('Not found');
-    const title=prompt('Название:',ev.title);
-    if(title===null)return;
-    const desc=prompt('Описание:',ev.description||'');
-    const date=prompt('Дата (ISO):',ev.date_time||'');
-    const loc=prompt('Место:',ev.location||'');
-    const hours=parseInt(prompt('Часы:',ev.hours))||0;
-    const limit=parseInt(prompt('Лимит:',ev.participation_limit))||10;
-    await api('PUT',API+'/api/events/'+id,{title,description:desc,date_time:date||null,location:loc,hours,participation_limit:limit});
-    toast('Обновлено');loadEvents();
+    await api('PUT',API+'/api/events/'+id,{
+      title,
+      description:document.getElementById('m_desc').value,
+      date_time:document.getElementById('m_date').value||null,
+      location:document.getElementById('m_loc').value,
+      hours:parseInt(document.getElementById('m_hours').value)||0,
+      participation_limit:parseInt(document.getElementById('m_limit').value)||10,
+      tags
+    });
+    toast('Обновлено');closeModal();loadEvents();
   }catch(e){toast(e.message,false);}
 }
 
+// Close modal on overlay click
+document.getElementById('modalOverlay').addEventListener('click',e=>{
+  if(e.target===e.currentTarget)closeModal();
+});
+
 function esc(s){const d=document.createElement('div');d.textContent=s||'';return d.innerHTML;}
+
+// --- Batch import ---
+
+function downloadTemplate(){
+  const a=document.createElement('a');
+  a.href=API+'/api/template';
+  a.download='events_template.json';
+  a.click();
+}
+
+async function doImport(){
+  const fileInput=document.getElementById('importFile');
+  const file=fileInput.files[0];
+  if(!file){toast('Выберите файл JSON',false);return;}
+  try{
+    const formData=new FormData();
+    formData.append('file',file);
+    const r=await fetch(API+'/api/import',{method:'POST',body:formData});
+    const data=await r.json();
+    if(!r.ok) throw new Error(data?.detail||r.statusText);
+    document.getElementById('importResult').innerHTML=`
+      <div style="padding:10px;background:#f0fdf4;border-radius:6px;margin-top:8px">
+        <strong>✅ Загрузка завершена</strong><br>
+        Создано: ${data.created} | Пропущено: ${data.skipped} | Ошибки: ${data.errors}
+        ${data.error_details?.length?`<br><small style="color:#ef4444">${data.error_details.map(e=>`#${e.row}: ${e.error}`).join('; ')}</small>`:''}
+      </div>`;
+    toast(`Создано ${data.created}, пропущено ${data.skipped}`);
+    loadEvents();
+  }catch(e){
+    toast(e.message,false);
+    document.getElementById('importResult').innerHTML=`
+      <div style="padding:10px;background:#fef2f2;border-radius:6px;margin-top:8px;color:#ef4444">
+        <strong>❌ Ошибка</strong><br>${esc(e.message)}
+      </div>`;
+  }
+}
 
 document.getElementById('createForm').addEventListener('submit',async e=>{
   e.preventDefault();

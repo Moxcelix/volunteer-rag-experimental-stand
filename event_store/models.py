@@ -60,8 +60,17 @@ class Event(BaseModel):
         return cls(**data)
 
     def text_for_embedding(self) -> str:
-        """Build a text string for vectorization."""
-        parts = [self.title, self.description, self.location]
+        """Build a structured text string for vectorization."""
         tag_labels = [TAG_LABELS.get(t, t) for t in self.tags]
-        parts.extend(tag_labels)
-        return " ".join(p for p in parts if p)
+
+        parts = []
+        if self.title:
+            parts.append(f"Название: {self.title}")
+        if self.description:
+            parts.append(f"Описание: {self.description}")
+        if self.location:
+            parts.append(f"Место: {self.location}")
+        if tag_labels:
+            parts.append(f"Направления: {', '.join(tag_labels)}")
+
+        return "\n".join(parts)

@@ -6,19 +6,21 @@ FastAPI server providing:
 - Vector similarity search via Qdrant
 - Intent classification (GigaChat)
 - Web interface (single-page HTML)
+- Batch import from JSON + template download
 """
 
 from __future__ import annotations
 
 from datetime import datetime
+import json
 import logging
 import os
 import sys
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, HTTPException, Query, UploadFile, File
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -174,10 +176,22 @@ def create_event(body: EventCreate):
     return {"id": event.id, "message": "Event created and vectorized"}
 
 
-@app.get("/api/events", response_model=List[dict])
-def list_events():
-    """List all events."""
-    return [e.to_dict() for e in store.get_all()]
+@app.get("/api/events", response_model=dict)
+def list_events(page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=100)):
+    """List all events with pagination."""
+    all_events = store.get_all()
+    total = len(all_events)
+    start = (page - 1) * page_size
+    end = start + page_size
+    page_events = all_events[start:end]
+    
+    return {
+        "items": [e.to_dict() for e in page_events],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": max(1, (total + page_size - 1) // page_size),
+    }
 
 
 @app.get("/api/events/{event_id}", response_model=dict)
@@ -339,3 +353,103 @@ def seed_data():
         created += 1
 
     return {"message": f"Seeded {created} events", "count": created}
+
+
+# ---------------------------------------------------------------------------
+# Batch import from JSON
+# ---------------------------------------------------------------------------
+
+TEMPLATE_DATA = [
+    {
+        "title": "Посадка деревьев в парке",
+        "description": "Поможем посадить 200 деревьев в городском парке. Работаем в команде с лесниками, учимся уходу за молодыми деревьями.",
+        "date_time": "2026-04-15T10:00:00",
+        "location": "Парк Горького, главная аллея",
+        "hours": 4,
+        "participation_limit": 30,
+        "participation_count": 0,
+        "tags": ["tag_eco_1"],
+    },
+    {
+        "title": "Помощь в организации городского фестиваля",
+        "description": "Принимаем волонтёров для помощи на городском фестивале еды. Расстановка зон, регистрация гостей, навигация.",
+        "date_time": "2026-05-01T09:00:00",
+        "location": "Центральная площадь, г. Москва",
+        "hours": 8,
+        "participation_limit": 50,
+        "participation_count": 0,
+        "tags": ["tag_evn_1"],
+    },
+    {
+        "title": "Обучение детей программированию",
+        "description": "Проводим бесплатный курс по основам программирования для детей 10-14 лет. Нужны волонтёры с опытом в Python или Scratch.",
+        "date_time": "2026-04-20T14:00:00",
+        "location": "Библиотека им. Ленина, ауд. 301",
+        "hours": 3,
+        "participation_limit": 10,
+        "participation_count": 0,
+        "tags": ["tag_int_1"],
+    },
+]
+
+
+@app.get("/api/template")
+def download_template():
+    """Download a JSON template for batch import."""
+    return JSONResponse(content=TEMPLATE_DATA)
+
+
+@app.post("/api/import", response_model=dict)
+def batch_import(file: UploadFile = File(...)):
+    """
+    Import events from a JSON file.
+    The file must contain an array of event objects matching the template schema.
+    Returns summary: created, skipped (duplicates), errors.
+    """
+    try:
+        content = file.file.read()
+        data = json.loads(content.decode("utf-8"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid JSON: {exc}")
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Failed to read file: {exc}")
+
+    if not isinstance(data, list):
+        raise HTTPException(
+            status_code=422,
+            detail="JSON must be an array of event objects",
+        )
+
+    created = 0
+    skipped = 0
+    errors = []
+
+    for i, item in enumerate(data):
+        try:
+            event = Event.from_dict(item)
+        except Exception as exc:
+            errors.append({"row": i + 1, "error": str(exc)})
+            continue
+
+        # Check for duplicate title (simple dedup)
+        existing = [e for e in store.get_all() if e.title == event.title]
+        if existing:
+            skipped += 1
+            continue
+
+        store.create(event)
+        _vectorize_event(event)
+        created += 1
+
+    result = {
+        "created": created,
+        "skipped": skipped,
+        "errors": len(errors),
+        "error_details": errors[:10],  # first 10 errors
+    }
+
+    logger.info(
+        "Batch import: created=%d, skipped=%d, errors=%d",
+        created, skipped, len(errors),
+    )
+    return result
