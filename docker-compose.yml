@@ -1,0 +1,14 @@
+services:
+  volunteer-rag:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - CLOUD_API_KEY=${CLOUD_API_KEY}
+      - DATA_DIR=/app/data
+    volumes:
+      - events_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  events_data:

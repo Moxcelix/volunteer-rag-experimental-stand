@@ -1,0 +1,67 @@
+"""Pydantic model for volunteer events."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import List, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+
+VALID_TAGS = [
+    "tag_eco_1",  # Экологическое
+    "tag_soc_1",  # Социальное
+    "tag_evn_1",  # Событийное
+    "tag_int_1",  # Интеллектуальное
+    "tag_don_1",  # Донорское
+]
+
+TAG_LABELS = {
+    "tag_eco_1": "Экологическое",
+    "tag_soc_1": "Социальное",
+    "tag_evn_1": "Событийное",
+    "tag_int_1": "Интеллектуальное",
+    "tag_don_1": "Донорское",
+}
+
+
+class Event(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=10000)
+    date_time: Optional[datetime] = None
+    location: str = Field(default="", max_length=500)
+    hours: int = Field(ge=0, default=0)
+    participation_limit: int = Field(ge=1, default=10)
+    participation_count: int = Field(ge=0, default=0)
+    tags: List[str] = Field(default_factory=list)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, v: List[str]) -> List[str]:
+        if not v:
+            raise ValueError("tags must have at least one tag")
+        invalid = set(v) - set(VALID_TAGS)
+        if invalid:
+            raise ValueError(f"Invalid tags: {invalid}. Valid: {VALID_TAGS}")
+        return list(dict.fromkeys(v))  # unique, preserve order
+
+    def to_dict(self) -> dict:
+        d = self.model_dump()
+        if self.date_time:
+            d["date_time"] = self.date_time.isoformat()
+        return d
+
+    @classmethod
+    def from_dict(cls, data: dict) -> Event:
+        if isinstance(data.get("date_time"), str):
+            data["date_time"] = datetime.fromisoformat(data["date_time"])
+        return cls(**data)
+
+    def text_for_embedding(self) -> str:
+        """Build a text string for vectorization."""
+        parts = [self.title, self.description, self.location]
+        tag_labels = [TAG_LABELS.get(t, t) for t in self.tags]
+        parts.extend(tag_labels)
+        return " ".join(p for p in parts if p)

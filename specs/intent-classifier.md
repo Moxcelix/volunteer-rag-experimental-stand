@@ -80,7 +80,7 @@ python -m intent_classifier single "query" --temperature 0.0
 
 | Переменная | Описание | Обязательна |
 |---|---|---|
-| `GIGACHAT_TOKEN` | API-key с platform.cloud.ru (для OpenAI-совместимого API) | Да (для реальных запросов) |
+| `CLOUD_API_KEY` | Единый API-key с cloud.ru для LLM и Embedding | Да |
 
 ## API Endpoint
 
@@ -148,3 +148,126 @@ pytest tests/ -v
 2. Поддержка кастомных промптов через конфиг
 3. Кэширование результатов классификации
 4. A/B-бенчмарк точности классификатора
+
+---
+
+# Event Store Module
+
+## Обзор
+
+Модуль хранения и векторизации мероприятий волонтёрской платформы. Включает:
+- Pydantic-модель Event с валидацией полей
+- In-memory хранилище с JSON-persistence
+- In-memory векторную БД с cosine similarity search
+- Embedding-клиент для cloud.ru (GigaChat embedding-модель)
+- Автоматическую векторизацию при create/update событий
+
+## Архитектура
+
+```
+event_store/
+├── __init__.py          # Публичный API модуля
+├── models.py            # Pydantic-модель Event
+├── storage.py           # EventStore — in-memory + JSON persistence
+├── vector_store.py      # VectorStore — in-memory vector DB (cosine similarity)
+└── embedding_client.py  # EmbeddingClient — обёртка над cloud.ru embedding API
+
+static/
+└── index.html           # Веб-интерфейс (FastAPI + HTML CRUD)
+```
+
+**Схема векторизации:**
+```
+Event (title + description + location + tags)
+       ↓ text_for_embedding()
+EmbeddingClient (cloud.ru) → vector[float]
+       ↓
+VectorStore (cosine similarity search)
+```
+
+## API Endpoints
+
+### CRUD Events
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/events` | Create event + vectorize |
+| GET | `/api/events` | List all events |
+| GET | `/api/events/{id}` | Get single event |
+| PUT | `/api/events/{id}` | Update event + re-vectorize |
+| DELETE | `/api/events/{id}` | Delete event + remove from vector DB |
+
+### Vector Search
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/search` | Semantic search (query + top_k) |
+
+### Health & Utils
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/health` | Stats: events_count, vector_docs, embedding status |
+| POST | `/api/seed` | Seed sample data |
+| GET | `/` | Web UI |
+
+## Переменные окружения
+
+| Переменная | Описание | Обязательна |
+|---|---|---|
+| `CLOUD_API_KEY` | Единый API-key с cloud.ru для LLM и Embedding | Да |
+
+## Embedding Model
+
+- **Base URL:** `https://foundation-models.api.cloud.ru/v1`
+- **Модель:** `GigaChat/GigaChat-embedding-320M`
+- **Получение ключа:** platform.cloud.ru → "Ключи"
+
+## Запуск
+
+### Локально
+
+```bash
+pip install -r requirements.txt
+export GIGACHAT_TOKEN=your_token
+export EMBEDDING_API_KEY=your_embedding_key
+uvicorn server:app --reload
+```
+
+### Docker Compose
+
+```bash
+docker-compose up --build
+```
+
+Открыть `http://localhost:8000` — веб-интерфейс с CRUD.
+
+## Структура Event
+
+```json
+{
+  "id": "uuid-string",
+  "title": "Посадка деревьев в парке",
+  "description": "Поможем посадить 200 деревьев...",
+  "date_time": "2026-04-15T10:00:00",
+  "location": "Парк Горького, главная аллея",
+  "hours": 4,
+  "participation_limit": 30,
+  "participation_count": 12,
+  "tags": ["tag_eco_1"]
+}
+```
+
+### Валидация тегов
+
+Допустимые значения: `tag_eco_1`, `tag_soc_1`, `tag_evn_1`, `tag_int_1`, `tag_don_1`.
+Минимум один тег обязателен.
+
+## Векторизация
+
+Текст для эмбеддинга формируется из полей: `title + description + location + tag_labels`.
+Векторизация происходит автоматически при:
+- **Create** — новое событие добавляется в vector DB
+- **Update** — при изменении title/description/location/tags старая запись удаляется и добавляется новая
+
+Если embedding-клиент не инициализирован, CRUD-операции работают, но поиск недоступен.

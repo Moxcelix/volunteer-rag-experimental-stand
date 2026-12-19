@@ -76,9 +76,9 @@ class GigaChatIntentClassifier:
             )
             return None
 
-        api_key = access_token or os.getenv("GIGACHAT_TOKEN")
+        api_key = access_token or os.getenv("CLOUD_API_KEY")
         if not api_key:
-            logger.warning("No GIGACHAT_TOKEN set. Classification will use mock mode.")
+            logger.warning("No CLOUD_API_KEY set. Classification will use mock mode.")
             return None
 
         return OpenAI(

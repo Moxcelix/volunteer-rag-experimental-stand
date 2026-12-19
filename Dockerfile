@@ -8,6 +8,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy project
 COPY intent_classifier/ ./intent_classifier/
+COPY event_store/ ./event_store/
+COPY static/ ./static/
+COPY server.py .
 
-# Default: run CLI help
-CMD ["python", "-m", "intent_classifier", "--help"]
+# Create data directory for persistence
+RUN mkdir -p /app/data
+
+# Default: run the API server
+CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]

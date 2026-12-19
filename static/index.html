@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Volunteer RAG — Управление мероприятиями</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,sans-serif;background:#f5f5f5;color:#1a1a1a;padding:20px}
+h1{text-align:center;margin-bottom:24px;font-size:1.6rem}
+.container{max-width:1200px;margin:0 auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:#fff;border-radius:10px;padding:20px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.card h2{font-size:1.1rem;margin-bottom:14px;border-bottom:2px solid #3b82f6;padding-bottom:6px}
+label{display:block;font-weight:600;margin:8px 0 4px;font-size:.85rem}
+input,textarea,select{width:100%;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:.9rem}
+textarea{resize:vertical;min-height:60px}
+.btn{padding:8px 18px;border:none;border-radius:6px;cursor:pointer;font-size:.9rem;font-weight:600;transition:opacity .15s}
+.btn:hover{opacity:.85}
+.btn-primary{background:#3b82f6;color:#fff}
+.btn-success{background:#10b981;color:#fff}
+.btn-danger{background:#ef4444;color:#fff}
+.btn-sm{padding:4px 10px;font-size:.8rem}
+.tags-input{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.tag-chip{background:#e0e7ff;color:#3730a3;padding:3px 10px;border-radius:12px;font-size:.78rem;display:flex;align-items:center;gap:4px}
+.tag-chip select{width:auto;padding:2px 4px;border:none;background:transparent;font-size:.78rem}
+table{width:100%;border-collapse:collapse;font-size:.85rem}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #e5e7eb}
+th{background:#f9fafb;font-weight:600}
+tr:hover{background:#f0f7ff}
+.actions{display:flex;gap:4px}
+.search-box{display:flex;gap:8px;margin-bottom:12px}
+.search-box input{flex:1}
+#status{position:fixed;top:12px;right:12px;padding:10px 18px;border-radius:8px;color:#fff;font-size:.85rem;font-weight:600;z-index:999;opacity:0;transition:opacity .3s}
+#status.show{opacity:1}
+#status.ok{background:#10b981}
+#status.err{background:#ef4444}
+.stats{display:flex;gap:16px;margin-bottom:16px}
+.stat{background:#fff;border-radius:8px;padding:12px 18px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.stat .num{font-size:1.5rem;font-weight:700;color:#3b82f6}
+.stat .lbl{font-size:.75rem;color:#6b7280}
+</style>
+</head>
+<body>
+<h1>🎯 Volunteer RAG — Управление мероприятиями</h1>
+<div class="container">
+  <div class="stats" id="stats"></div>
+  <div class="grid">
+    <!-- CREATE -->
+    <div class="card">
+      <h2>➕ Создать мероприятие</h2>
+      <form id="createForm">
+        <label>Название *</label><input id="c_title" required maxlength="200" placeholder="Например: Посадка деревьев">
+        <label>Описание</label><textarea id="c_desc" maxlength="10000" placeholder="Подробное описание..."></textarea>
+        <label>Дата и время</label><input type="datetime-local" id="c_date">
+        <label>Место</label><input id="c_loc" maxlength="500" placeholder="Адрес или площадка">
+        <label>Часы</label><input type="number" id="c_hours" min="0" value="0">
+        <label>Лимит участников</label><input type="number" id="c_limit" min="1" value="10">
+        <label>Тег</label>
+        <div class="tags-input">
+          <select id="c_tag"><option value="tag_eco_1">🌿 Экологическое</option><option value="tag_soc_1">🤝 Социальное</option><option value="tag_evn_1">🎪 Событийное</option><option value="tag_int_1">🧠 Интеллектуальное</option><option value="tag_don_1">🩸 Донорское</option></select>
+        </div>
+        <br><button type="submit" class="btn btn-primary">Создать</button>
+      </form>
+    </div>
+    <!-- SEARCH -->
+    <div class="card">
+      <h2>🔍 Семантический поиск</h2>
+      <div class="search-box">
+        <input id="s_query" placeholder="Введите запрос...">
+        <button class="btn btn-success" onclick="doSearch()">Найти</button>
+      </div>
+      <div id="searchResults"></div>
+    </div>
+  </div>
+  <!-- EVENTS LIST -->
+  <div class="card" style="margin-top:20px">
+    <h2>📋 Все мероприятия (<span id="totalCount">0</span>)</h2>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <button class="btn btn-primary" onclick="loadEvents()">Обновить</button>
+      <button class="btn btn-success" onclick="seedData()">🌱 Seed</button>
+    </div>
+    <div style="overflow-x:auto">
+      <table><thead><tr><th>ID</th><th>Название</th><th>Дата</th><th>Место</th><th>Часы</th><th>Теги</th><th>Действия</th></tr></thead>
+      <tbody id="eventsBody"></tbody></table>
+    </div>
+  </div>
+</div>
+<div id="status"></div>
+
+<script>
+const API = '';
+const TAG_LABELS = {tag_eco_1:'🌿 Эко',tag_soc_1:'🤝 Соц',tag_evn_1:'🎪 Событ',tag_int_1:'🧠 Интел',tag_don_1:'🩸 Донор'};
+
+function toast(msg, ok=true){
+  const el=document.getElementById('status');
+  el.textContent=msg;el.className='show '+(ok?'ok':'err');
+  setTimeout(()=>el.className='',3000);
+}
+
+async function api(method,url,body){
+  const opts={method,headers:{'Content-Type':'application/json'}};
+  if(body) opts.body=JSON.stringify(body);
+  const r=await fetch(API+url,opts);
+  const data=await r.json().catch(()=>null);
+  if(!r.ok) throw new Error(data?.detail||r.statusText);
+  return data;
+}
+
+async function loadEvents(){
+  try{
+    const evts=await api('GET',API+'/api/events');
+    document.getElementById('totalCount').textContent=evts.length;
+    const tbody=document.getElementById('eventsBody');
+    tbody.innerHTML=evts.map(e=>`<tr>
+      <td style="font-size:.75rem;max-width:120px;overflow:hidden;text-overflow:ellipsis" title="${e.id}">${e.id.slice(0,8)}</td>
+      <td><strong>${esc(e.title)}</strong><br><small>${esc(e.description?.slice(0,80))}</small></td>
+      <td>${e.date_time?new Date(e.date_time).toLocaleDateString('ru'):'—'}</td>
+      <td>${esc(e.location)}</td>
+      <td>${e.hours}</td>
+      <td>${(e.tags||[]).map(t=>`<span class="tag-chip">${TAG_LABELS[t]||t}</span>`).join(' ')}</td>
+      <td class="actions">
+        <button class="btn btn-sm btn-primary" onclick="editEvent('${e.id}')">✏️</button>
+        <button class="btn btn-sm btn-danger" onclick="deleteEvent('${e.id}')">🗑️</button>
+      </td>
+    </tr>`).join('');
+    updateStats(evts.length);
+  }catch(e){toast(e.message,false);}
+}
+
+async function seedData(){
+  try{await api('POST',API+'/api/seed');toast('Seed выполнен!');loadEvents();}
+  catch(e){toast(e.message,false);}
+}
+
+async function updateStats(n){
+  try{
+    const h=await api('GET',API+'/api/health');
+    document.getElementById('stats').innerHTML=`
+      <div class="stat"><div class="num">${h.events_count}</div><div class="lbl">Событий</div></div>
+      <div class="stat"><div class="num">${h.vector_docs}</div><div class="lbl">Векторов</div></div>
+      <div class="stat"><div class="num">${h.embedding}</div><div class="lbl">Embedding</div></div>`;
+  }catch{}
+}
+
+async function doSearch(){
+  const q=document.getElementById('s_query').value.trim();
+  if(!q)return;
+  try{
+    const res=await api('POST',API+'/api/search',{query:q,top_k:5});
+    const el=document.getElementById('searchResults');
+    if(!res.length){el.innerHTML='<p>Ничего не найдено</p>';return;}
+    el.innerHTML=res.map(r=>`<div style="padding:8px;border-bottom:1px solid #e5e7eb">
+      <strong>${esc(r.title)}</strong> — ${esc(r.location)}<br>
+      <small>score: ${r.score} | теги: ${(r.tags||[]).map(t=>TAG_LABELS[t]||t).join(', ')}</small>
+    </div>`).join('');
+  }catch(e){toast(e.message,false);}
+}
+
+async function deleteEvent(id){
+  if(!confirm('Удалить мероприятие?'))return;
+  try{await api('DELETE',API+'/api/events/'+id);toast('Удалено');loadEvents();}
+  catch(e){toast(e.message,false);}
+}
+
+async function editEvent(id){
+  try{
+    const evts=await api('GET',API+'/api/events');
+    const ev=evts.find(e=>e.id===id);
+    if(!ev)throw new Error('Not found');
+    const title=prompt('Название:',ev.title);
+    if(title===null)return;
+    const desc=prompt('Описание:',ev.description||'');
+    const date=prompt('Дата (ISO):',ev.date_time||'');
+    const loc=prompt('Место:',ev.location||'');
+    const hours=parseInt(prompt('Часы:',ev.hours))||0;
+    const limit=parseInt(prompt('Лимит:',ev.participation_limit))||10;
+    await api('PUT',API+'/api/events/'+id,{title,description:desc,date_time:date||null,location:loc,hours,participation_limit:limit});
+    toast('Обновлено');loadEvents();
+  }catch(e){toast(e.message,false);}
+}
+
+function esc(s){const d=document.createElement('div');d.textContent=s||'';return d.innerHTML;}
+
+document.getElementById('createForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  try{
+    const body={
+      title:document.getElementById('c_title').value,
+      description:document.getElementById('c_desc').value,
+      date_time:document.getElementById('c_date').value||null,
+      location:document.getElementById('c_loc').value,
+      hours:parseInt(document.getElementById('c_hours').value)||0,
+      participation_limit:parseInt(document.getElementById('c_limit').value)||10,
+      tags:[document.getElementById('c_tag').value]
+    };
+    await api('POST',API+'/api/events',body);
+    toast('Создано!');e.target.reset();loadEvents();
+  }catch(err){toast(err.message,false);}
+});
+
+loadEvents();
+</script>
+</body>
+</html>
