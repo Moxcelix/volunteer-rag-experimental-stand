@@ -34,7 +34,7 @@ class TestGigaChatIntentClassifier:
     def test_init_no_credentials(self, monkeypatch):
         """Classifier should init without credentials (mock mode)."""
         # Ensure no env var is set
-        monkeypatch.delenv("GIGACHAT_TOKEN", raising=False)
+        monkeypatch.delenv("CLOUD_API_KEY", raising=False)
 
         classifier = GigaChatIntentClassifier()
 

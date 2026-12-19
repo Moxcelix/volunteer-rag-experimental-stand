@@ -15,7 +15,7 @@ class EmbeddingClient:
     def __init__(
         self,
         api_key: Optional[str] = None,
-        model: str = "GigaChat/GigaChat-embedding-320M",
+        model: str = "ai-sage/Giga-Embeddings-instruct-3B",
     ) -> None:
         self.model = model
         self._client = self._build_client(api_key)

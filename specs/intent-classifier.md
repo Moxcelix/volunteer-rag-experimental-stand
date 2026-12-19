@@ -158,9 +158,10 @@ pytest tests/ -v
 Модуль хранения и векторизации мероприятий волонтёрской платформы. Включает:
 - Pydantic-модель Event с валидацией полей
 - In-memory хранилище с JSON-persistence
-- In-memory векторную БД с cosine similarity search
+- **Qdrant** — production векторная БД с cosine similarity search
 - Embedding-клиент для cloud.ru (GigaChat embedding-модель)
 - Автоматическую векторизацию при create/update событий
+- **Синхронизацию при старте** — при запуске приложения все события из JSON индексируются в Qdrant
 
 ## Архитектура
 
@@ -169,7 +170,7 @@ event_store/
 ├── __init__.py          # Публичный API модуля
 ├── models.py            # Pydantic-модель Event
 ├── storage.py           # EventStore — in-memory + JSON persistence
-├── vector_store.py      # VectorStore — in-memory vector DB (cosine similarity)
+├── vector_store.py      # QdrantVectorStore — production vector DB
 └── embedding_client.py  # EmbeddingClient — обёртка над cloud.ru embedding API
 
 static/
@@ -182,7 +183,16 @@ Event (title + description + location + tags)
        ↓ text_for_embedding()
 EmbeddingClient (cloud.ru) → vector[float]
        ↓
-VectorStore (cosine similarity search)
+Qdrant (cosine similarity, persistent storage)
+```
+
+**Схема запуска:**
+```
+1. Qdrant стартует в отдельном контейнере
+2. Приложение подключается к Qdrant, создаёт коллекцию если нет
+3. Все события из JSON загружаются в память
+4. Каждое событие векторизуется и upsertится в Qdrant
+5. При create/update/delete — синхронная векторизация/удаление
 ```
 
 ## API Endpoints
@@ -207,7 +217,7 @@ VectorStore (cosine similarity search)
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/health` | Stats: events_count, vector_docs, embedding status |
+| GET | `/api/health` | Stats: events_count, qdrant_points, embedding status |
 | POST | `/api/seed` | Seed sample data |
 | GET | `/` | Web UI |
 
@@ -220,7 +230,7 @@ VectorStore (cosine similarity search)
 ## Embedding Model
 
 - **Base URL:** `https://foundation-models.api.cloud.ru/v1`
-- **Модель:** `GigaChat/GigaChat-embedding-320M`
+- **Модель:** `ai-sage/Giga-Embeddings-instruct-3B`
 - **Получение ключа:** platform.cloud.ru → "Ключи"
 
 ## Запуск
@@ -229,18 +239,50 @@ VectorStore (cosine similarity search)
 
 ```bash
 pip install -r requirements.txt
-export GIGACHAT_TOKEN=your_token
-export EMBEDDING_API_KEY=your_embedding_key
+# Запустить Qdrant отдельно (или использовать docker-compose)
+docker run -p 6333:6333 qdrant/qdrant:latest
+export CLOUD_API_KEY=your_token
 uvicorn server:app --reload
 ```
 
 ### Docker Compose
 
-```bash
-docker-compose up --build
+```yaml
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  volunteer-rag:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - CLOUD_API_KEY=${CLOUD_API_KEY}
+      - QDRANT_URL=http://qdrant:6333
+    depends_on:
+      - qdrant
 ```
 
 Открыть `http://localhost:8000` — веб-интерфейс с CRUD.
+
+## Qdrant
+
+- **Коллекция:** `events`
+- **Расстояние:** Cosine
+- **Размер вектора:** 2048 (GigaChat embedding-320M)
+- **Payload:** title, tags, location
+
+### Жизненный цикл индекса
+
+1. **Старт приложения** → `init_collection()` — создаёт коллекцию если не существует
+2. **Синхронизация** → все события из JSON векторизуются и upsertятся в Qdrant
+3. **Create** → событие сохраняется в JSON + векторизуется и upsertится в Qdrant
+4. **Update** → если изменились searchable поля → old vector удалён, новый upsert
+5. **Delete** → событие удалено из JSON и из Qdrant
 
 ## Структура Event
 
@@ -266,8 +308,12 @@ docker-compose up --build
 ## Векторизация
 
 Текст для эмбеддинга формируется из полей: `title + description + location + tag_labels`.
-Векторизация происходит автоматически при:
-- **Create** — новое событие добавляется в vector DB
-- **Update** — при изменении title/description/location/tags старая запись удаляется и добавляется новая
+
+### Жизненный цикл индекса в Qdrant
+
+1. **Старт приложения** → коллекция `events` создаётся если не существует, все события из JSON векторизуются
+2. **Create** → новое событие сохраняется в JSON + векторизуется и upsertится в Qdrant
+3. **Update** → если изменились searchable поля (title/description/location/tags) → старый вектор удалён, новый upsert
+4. **Delete** → событие удалено из JSON и из Qdrant
 
 Если embedding-клиент не инициализирован, CRUD-операции работают, но поиск недоступен.

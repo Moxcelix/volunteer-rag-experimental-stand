@@ -3,13 +3,14 @@ Volunteer RAG Experimental Stand — API Server.
 
 FastAPI server providing:
 - CRUD for events (vectorized on create/update)
-- Vector similarity search
+- Vector similarity search via Qdrant
 - Intent classification (GigaChat)
 - Web interface (single-page HTML)
 """
 
 from __future__ import annotations
 
+from datetime import datetime
 import logging
 import os
 import sys
@@ -24,7 +25,7 @@ from pydantic import BaseModel, Field
 from event_store.embedding_client import EmbeddingClient
 from event_store.models import Event, TAG_LABELS, VALID_TAGS
 from event_store.storage import EventStore
-from event_store.vector_store import VectorDocument, VectorStore
+from event_store.vector_store import QdrantVectorStore
 
 logging.basicConfig(
     level=logging.INFO,
@@ -40,7 +41,7 @@ data_dir = os.getenv("DATA_DIR", "/app/data")
 Path(data_dir).mkdir(parents=True, exist_ok=True)
 
 store = EventStore(data_path=os.path.join(data_dir, "events_data.json"))
-vector_db = VectorStore()
+vector_db = QdrantVectorStore(url=os.getenv("QDRANT_URL"))
 embedding_client = EmbeddingClient()
 
 # ---------------------------------------------------------------------------
@@ -59,29 +60,62 @@ if static_dir.exists():
 
 
 # ---------------------------------------------------------------------------
+# Startup — init Qdrant collection + vectorize all events
+# ---------------------------------------------------------------------------
+
+@app.on_event("startup")
+async def startup_sync():
+    """On startup: init Qdrant collection, then vectorize all events."""
+    logger.info("=== Startup: initializing vector DB ===")
+    vector_db.init_collection()
+
+    events = store.get_all()
+    if not events:
+        logger.info("No events to sync on startup.")
+        return
+
+    synced = 0
+    for event in events:
+        text = event.text_for_embedding()
+        vector = embedding_client.embed(text)
+        if vector is not None:
+            vector_db.upsert(
+                doc_id=event.id,
+                vector=vector,
+                metadata={
+                    "event_id": event.id, 
+                    "title": event.title,
+                    "tags": event.tags,
+                    "location": event.location,
+                },
+            )
+            synced += 1
+        else:
+            logger.warning("Could not embed event %s, skipping vector sync.", event.id)
+
+    logger.info("Startup sync complete: %d/%d events vectorized", synced, len(events))
+
+
+# ---------------------------------------------------------------------------
 # Helpers — vectorize on create/update
 # ---------------------------------------------------------------------------
 
 def _vectorize_event(event: Event) -> Optional[List[float]]:
-    """Vectorize an event and store in vector DB. Returns the vector."""
+    """Vectorize an event and upsert into Qdrant. Returns the vector."""
     text = event.text_for_embedding()
     vector = embedding_client.embed(text)
     if vector is not None:
-        vector_db.add(VectorDocument(
+        vector_db.upsert(
             doc_id=event.id,
             vector=vector,
-            metadata={"title": event.title, "tags": event.tags},
-        ))
+            metadata={
+                "event_id": event.id, 
+                "title": event.title,
+                "tags": event.tags,
+                "location": event.location,
+            },
+        )
     return vector
-
-
-def _ensure_vectorized(event: Event) -> Optional[List[float]]:
-    """Vectorize event only if not already in vector DB."""
-    existing = vector_db.get(event.id)
-    if existing is not None:
-        logger.info("Event %s already in vector DB, skipping.", event.id)
-        return existing.vector
-    return _vectorize_event(event)
 
 
 # ---------------------------------------------------------------------------
@@ -166,6 +200,12 @@ def update_event(event_id: str, body: EventUpdate):
     if not updates:
         return {"id": event_id, "message": "No changes"}
 
+    if "date_time" in updates and isinstance(updates["date_time"], str):
+        updates["date_time"] = datetime.fromisoformat(
+            updates["date_time"].replace("Z", "+00:00")
+        )
+
+
     # Check if vectorization is needed
     needs_revectorize = any(k in ("title", "description", "location", "tags") for k in updates)
 
@@ -174,8 +214,6 @@ def update_event(event_id: str, body: EventUpdate):
         raise HTTPException(status_code=404, detail="Event not found")
 
     if needs_revectorize:
-        # Remove old vector and re-add
-        vector_db.remove(event_id)
         _vectorize_event(updated)
 
     return {"id": event_id, "message": "Event updated"}
@@ -183,10 +221,10 @@ def update_event(event_id: str, body: EventUpdate):
 
 @app.delete("/api/events/{event_id}", response_model=dict)
 def delete_event(event_id: str):
-    """Delete an event and remove from vector DB."""
+    """Delete an event and remove from Qdrant."""
     if not store.delete(event_id):
         raise HTTPException(status_code=404, detail="Event not found")
-    vector_db.remove(event_id)
+    vector_db.delete(event_id)
     return {"id": event_id, "message": "Event deleted"}
 
 
@@ -196,22 +234,22 @@ def delete_event(event_id: str):
 
 @app.post("/api/search", response_model=List[VectorSearchResult])
 def search_events(body: VectorSearchRequest):
-    """Search events by semantic similarity."""
+    """Search events by semantic similarity via Qdrant."""
     vector = embedding_client.embed(body.query)
     if vector is None:
         raise HTTPException(status_code=503, detail="Embedding service unavailable")
 
     results = vector_db.search(vector, top_k=body.top_k)
     output = []
-    for score, doc in results:
-        event = store.get(doc.doc_id)
+    for score, payload in results:
+        event = store.get(payload.get("event_id", ""))
         if event:
             output.append(VectorSearchResult(
-                event_id=doc.doc_id,
-                title=doc.metadata.get("title", ""),
+                event_id=event.id,
+                title=payload.get("title", event.title),
                 location=event.location,
                 score=round(score, 4),
-                tags=doc.metadata.get("tags", []),
+                tags=payload.get("tags", event.tags),
             ))
     return output
 
@@ -222,10 +260,16 @@ def search_events(body: VectorSearchRequest):
 
 @app.get("/api/health")
 def health():
+    qdrant_count = 0
+    try:
+        qdrant_count = vector_db.count()
+    except Exception:
+        pass
+
     return {
         "status": "ok",
         "events_count": store.count(),
-        "vector_docs": vector_db.count,
+        "qdrant_points": qdrant_count,
         "embedding": "enabled" if embedding_client._client else "disabled",
     }
 
