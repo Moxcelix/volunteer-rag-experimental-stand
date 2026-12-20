@@ -7,6 +7,7 @@ FastAPI server providing:
 - Intent classification (GigaChat)
 - Web interface (single-page HTML)
 - Batch import from JSON + template download
+- AI chat with session history
 """
 
 from __future__ import annotations
@@ -24,10 +25,14 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from chat_store.models import ChatMessage, ChatSession
+from chat_store.store import ChatStore
 from event_store.embedding_client import EmbeddingClient
 from event_store.models import Event, TAG_LABELS, VALID_TAGS
 from event_store.storage import EventStore
 from event_store.vector_store import QdrantVectorStore
+from intent_classifier.classifier import GigaChatIntentClassifier
+from rag_system.pipeline import RagPipeline
 
 logging.basicConfig(
     level=logging.INFO,
@@ -45,6 +50,15 @@ Path(data_dir).mkdir(parents=True, exist_ok=True)
 store = EventStore(data_path=os.path.join(data_dir, "events_data.json"))
 vector_db = QdrantVectorStore(url=os.getenv("QDRANT_URL"))
 embedding_client = EmbeddingClient()
+chat_store = ChatStore(data_path=os.path.join(data_dir, "chats_data.json"))
+
+# RAG pipeline — single instance shared across all requests
+rag_pipeline = RagPipeline(
+    api_key=os.getenv("CLOUD_API_KEY"),
+    qdrant_url=os.getenv("QDRANT_URL"),
+    event_store=store,
+    embedding_client=embedding_client,
+)
 
 # ---------------------------------------------------------------------------
 # App
@@ -85,11 +99,12 @@ async def startup_sync():
                 doc_id=event.id,
                 vector=vector,
                 metadata={
-                    "event_id": event.id, 
+                    "event_id": event.id,
                     "title": event.title,
+                    "description": event.description,
                     "tags": event.tags,
                     "location": event.location,
-                },
+                }
             )
             synced += 1
         else:
@@ -111,11 +126,12 @@ def _vectorize_event(event: Event) -> Optional[List[float]]:
             doc_id=event.id,
             vector=vector,
             metadata={
-                "event_id": event.id, 
+                "event_id": event.id,
                 "title": event.title,
+                "description": event.description,
                 "tags": event.tags,
                 "location": event.location,
-            },
+            }
         )
     return vector
 
@@ -453,3 +469,102 @@ def batch_import(file: UploadFile = File(...)):
         created, skipped, len(errors),
     )
     return result
+
+
+# ---------------------------------------------------------------------------
+# Chat API
+# ---------------------------------------------------------------------------
+
+class ChatMessageRequest(BaseModel):
+    session_id: Optional[str] = None
+    content: str
+
+
+class ChatMessageResponse(BaseModel):
+    session_id: str
+    title: str
+    messages: List[dict]
+
+
+def _generate_placeholder_response(user_message: str) -> str:
+    """Placeholder AI response. Later replaced with LLM integration."""
+    return f"Получил ваш вопрос: «{user_message[:100]}{'...' if len(user_message) > 100 else ''}»\n\n(Здесь будет ответ от LLM после интеграции)"
+
+
+@app.post("/api/chats", response_model=dict, status_code=201)
+def create_chat():
+    """Create a new chat session."""
+    session = chat_store.create_session()
+    return {"id": session.id, "title": session.title}
+
+
+@app.get("/api/chats", response_model=List[dict])
+def list_chats():
+    """List all chat sessions."""
+    return [
+        {
+            "id": s.id,
+            "title": s.title,
+            "message_count": len(s.messages),
+            "updated_at": s.updated_at.isoformat(),
+        }
+        for s in chat_store.get_all()
+    ]
+
+
+@app.get("/api/chats/{session_id}", response_model=ChatMessageResponse)
+def get_chat(session_id: str):
+    """Get a chat session with all messages."""
+    session = chat_store.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    return ChatMessageResponse(
+        session_id=session.id,
+        title=session.title,
+        messages=[m.to_dict() for m in session.messages],
+    )
+
+
+@app.post("/api/chats/{session_id}/message", response_model=ChatMessageResponse)
+def send_message(session_id: str, body: ChatMessageRequest):
+    """Send a message to a chat session. Returns AI response from RAG pipeline."""
+    session = chat_store.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+
+    # Store user message
+    chat_store.add_message(session_id, "user", body.content)
+
+    # Build history from session messages (excluding the user message we just added)
+    history = [
+        (m.role, m.content) for m in session.messages[:-1]
+    ]
+
+    # Run RAG pipeline
+    try:
+        result = rag_pipeline.run(
+            query=body.content,
+            history=history,
+            top_k=5,
+        )
+        ai_text = result["response"]["text"]
+    except Exception:
+        logger.exception("RAG pipeline failed, using fallback")
+        ai_text = f"Получил ваш вопрос: «{body.content[:100]}»\n\n(Ошибка при обработке — проверьте логи)"
+
+    # Store AI response
+    session = chat_store.add_message(session_id, "assistant", ai_text)
+
+    return ChatMessageResponse(
+        session_id=session.id,
+        title=session.title,
+        messages=[m.to_dict() for m in session.messages],
+    )
+
+
+@app.delete("/api/chats/{session_id}")
+def delete_chat(session_id: str):
+    """Delete a chat session."""
+    if not chat_store.delete_session(session_id):
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    return {"message": "Chat deleted"}

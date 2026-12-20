@@ -317,3 +317,147 @@ services:
 4. **Delete** → событие удалено из JSON и из Qdrant
 
 Если embedding-клиент не инициализирован, CRUD-операции работают, но поиск недоступен.
+
+---
+
+# RAG System Module
+
+## Обзор
+
+Модульная RAG-система для волонтёрской платформы. Реализует полный конвейер от запроса пользователя до ответа.
+
+## Архитектура
+
+```
+rag_system/
+├── __init__.py              # Публичный API: RagPipeline, RagResponse
+├── pipeline.py              # RagPipeline — оркестратор всего конвейера
+├── schemas.py               # RagResponse — схема ответа (text + events)
+├── intent_analyzer.py       # IntentAnalysis — анализ намерения → действия
+├── query_rewriter.py        # QueryRewriter — переписывание запроса
+├── retriever.py             # Retriever — поиск по Qdrant + mock stores
+└── response_generator.py    # ResponseGenerator — генерация ответа через LLM
+```
+
+**Схема конвейера:**
+```
+User Query
+    ↓
+IntentClassifier (intent_classifier) → CompositeUserIntent
+    ↓
+IntentAnalyzer → IntentAnalysis (needs_rewrite, search_targets)
+    ↓ (если needs_rewrite)
+QueryRewriter → Rewritten Query
+    ↓
+Retriever
+    ├── QdrantRetriever → events (cosine similarity)
+    ├── MockStore → articles (всегда пусто)
+    └── MockStore → projects (всегда пусто)
+    ↓
+ResponseGenerator → LLM → RagResponse {text, events, intent_detected}
+```
+
+## Компоненты
+
+### 1. IntentClassifier (const)
+
+Используется как константа — не переписывается. Принимает query + history, возвращает `CompositeUserIntent`.
+
+### 2. IntentAnalyzer
+
+Анализирует `CompositeUserIntent` и определяет:
+- `needs_query_rewrite` — нужно ли переписывать запрос
+- `rewrite_reason` — причина (implicit_preferences, recommend_with_exclusions, dialogue_history_required)
+- `search_targets` — какие хранилища искать (events, articles, projects)
+- `is_oos` — out-of-scope запрос
+
+### 3. QueryRewriter
+
+Переписывает запрос через LLM:
+- **implicit_preferences** → добавляет неявные предпочтения из контекста
+- **recommend_with_exclusions** → формулирует негативные ограничения
+- **dialogue_history_required** → разрешает анафору ("эти", "первое")
+
+### 4. Retriever
+
+Координирует поиск по нескольким хранилищам:
+- **Qdrant** — поиск событий по cosine similarity
+- **MockStore (articles)** — всегда возвращает "ничего не найдено"
+- **MockStore (projects)** — всегда возвращает "ничего не найдено"
+
+### 5. ResponseGenerator
+
+Формирует финальный ответ через LLM:
+- Системный промпт с правилами генерации
+- Контекст из retrieved документов
+- Возвращает JSON: `{"text": "...", "events": [...], "intent_detected": true}`
+- Fallback при недоступности LLM
+
+## RagResponse Schema
+
+```json
+{
+  "text": "По вашему запросу найдено 3 мероприятия...",
+  "events": ["uuid-1", "uuid-2"],
+  "intent_detected": true
+}
+```
+
+- `text` — ответ пользователю
+- `events` — event_id из результатов поиска, одобренные LLM
+- `intent_detected` — подтверждение распознавания намерения
+
+## Использование
+
+```python
+from rag_system import RagPipeline
+from intent_classifier import GigaChatIntentClassifier
+
+# Создать классификатор (константа)
+classifier = GigaChatIntentClassifier(access_token="...")
+
+# Создать пайплайн
+pipeline = RagPipeline(
+    api_key="...",
+    qdrant_url="http://qdrant:6333",
+    event_store=store,
+    embedding_client=embedding_client,
+    intent_classifier=classifier,
+)
+
+# Запустить
+result = pipeline.run(
+    query="Найди экологические мероприятия в Москве",
+    history=[("user", "Привет"), ("assistant", "Здравствуйте!")],
+    top_k=5,
+)
+
+print(result["response"]["text"])
+print(result["response"]["events"])
+```
+
+## Интеграция с чатом
+
+Chat endpoint (`/api/chats/{id}/message`) автоматически:
+1. Собирает историю из сессии
+2. Запускает RAG pipeline
+3. Сохраняет ответ от LLM в историю
+4. Возвращает обновлённую сессию
+
+## Текущий статус
+
+- [x] IntentClassifier (const)
+- [x] IntentAnalyzer — анализ намерения → действия
+- [x] QueryRewriter — переписывание запроса
+- [x] Retriever — Qdrant + mock stores
+- [x] ResponseGenerator — LLM → JSON response
+- [x] RagPipeline — оркестратор
+- [x] Интеграция с чатом
+- [x] Dockerfile
+
+## Следующие шаги
+
+1. Подключение реальной LLM для генерации ответа
+2. Реализация mock stores (articles, projects) с тестовыми данными
+3. Добавление метрик (latency, token count, relevance score)
+4. A/B тестирование разных конфигураций RAG

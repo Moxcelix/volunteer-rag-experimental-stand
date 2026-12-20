@@ -62,11 +62,50 @@ tr:hover{background:#f0f7ff}
 .modal .tag-select label{display:flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid #d1d5db;border-radius:12px;cursor:pointer;font-size:.82rem;font-weight:400}
 .modal .tag-select input:checked+span{color:#3730a3;font-weight:600}
 .modal .tag-select label:has(input:checked){background:#e0e7ff;border-color:#3730a3}
+/* Tabs */
+.tabs{display:flex;gap:4px;margin-bottom:20px;border-bottom:2px solid #e5e7eb;padding-bottom:0}
+.tab-btn{padding:10px 20px;border:none;background:#fff;border-bottom:3px solid transparent;cursor:pointer;font-size:.9rem;font-weight:600;color:#6b7280;transition:all .15s}
+.tab-btn:hover{color:#1a1a1a;background:#f9fafb}
+.tab-btn.active{color:#3b82f6;border-bottom-color:#3b82f6;background:#fff}
+.tab-content{display:none}
+.tab-content.active{display:block}
+/* Chat */
+.chat-container{display:grid;grid-template-columns:250px 1fr;gap:16px;min-height:500px}
+@media(max-width:800px){.chat-container{grid-template-columns:1fr}}
+.chat-sessions{background:#fff;border-radius:10px;padding:12px;box-shadow:0 1px 4px rgba(0,0,0,.08);overflow-y:auto;max-height:500px}
+.chat-sessions h3{font-size:.9rem;margin-bottom:8px;color:#6b7280}
+.chat-session-item{padding:8px 10px;border-radius:6px;cursor:pointer;font-size:.85rem;margin-bottom:4px;transition:background .15s;display:flex;justify-content:space-between;align-items:center}
+.chat-session-item:hover{background:#f0f7ff}
+.chat-session-item.active{background:#e0e7ff;color:#3730a3;font-weight:600}
+.chat-session-item .delete-btn{opacity:0;transition:opacity .15s;color:#ef4444;font-size:.8rem;padding:2px 6px}
+.chat-session-item:hover .delete-btn{opacity:1}
+.chat-main{display:flex;flex-direction:column;background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.08);overflow:hidden}
+.chat-messages{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+.chat-msg{max-width:80%;padding:10px 14px;border-radius:12px;font-size:.9rem;line-height:1.4;white-space:pre-wrap}
+.chat-msg.user{align-self:flex-end;background:#3b82f6;color:#fff;border-bottom-right-radius:4px}
+.chat-msg.assistant{align-self:flex-start;background:#f3f4f6;color:#1a1a1a;border-bottom-left-radius:4px}
+.chat-msg .msg-time{font-size:.7rem;opacity:.6;margin-top:4px}
+.chat-input-area{display:flex;gap:8px;padding:12px;border-top:1px solid #e5e7eb}
+.chat-input-area input{flex:1;padding:10px 14px;border:1px solid #d1d5db;border-radius:8px;font-size:.9rem}
+.chat-input-area input:focus{outline:none;border-color:#3b82f6}
+.chat-input-area button{padding:10px 20px;border:none;border-radius:8px;background:#3b82f6;color:#fff;cursor:pointer;font-size:.9rem;font-weight:600;white-space:nowrap}
+.chat-input-area button:hover{background:#2563eb}
+.chat-input-area button:disabled{opacity:.5;cursor:not-allowed}
+.chat-empty{flex:1;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:.95rem}
 </style>
 </head>
 <body>
 <h1>🎯 Volunteer RAG — Управление мероприятиями</h1>
 <div class="container">
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('events')">📋 Мероприятия</button>
+    <button class="tab-btn" onclick="switchTab('chat')">💬 ИИ-чат</button>
+  </div>
+
+  <!-- Events Tab -->
+  <div id="tab-events" class="tab-content active">
+  <div class="container-inner">
   <div class="stats" id="stats"></div>
   <div class="grid">
     <!-- CREATE -->
@@ -123,6 +162,28 @@ tr:hover{background:#f0f7ff}
       <tbody id="eventsBody"></tbody></table>
     </div>
     <div class="pagination" id="pagination"></div>
+  </div>
+  </div>
+  </div>
+
+  <!-- Chat Tab -->
+  <div id="tab-chat" class="tab-content">
+    <div class="chat-container">
+      <div class="chat-sessions">
+        <h3>Чаты</h3>
+        <button class="btn btn-success" style="width:100%;margin-bottom:12px;font-size:.82rem" onclick="createNewChat()">+ Новый чат</button>
+        <div id="chatSessionsList"></div>
+      </div>
+      <div class="chat-main">
+        <div class="chat-messages" id="chatMessages">
+          <div class="chat-empty">Выберите чат или создайте новый</div>
+        </div>
+        <div class="chat-input-area">
+          <input id="chatInput" placeholder="Введите сообщение..." onkeydown="if(event.key==='Enter')sendMessage()">
+          <button id="sendBtn" onclick="sendMessage()">Отправить</button>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -181,6 +242,118 @@ async function api(method,url,body){
 
 let currentPage = 1;
 const pageSize = 10;
+let currentChatId = null;
+
+// Tab switching
+function switchTab(tabName) {
+  document.querySelectorAll('.tab-btn').forEach((btn, i) => {
+    btn.classList.toggle('active', (tabName === 'events' && i === 0) || (tabName === 'chat' && i === 1));
+  });
+  document.querySelectorAll('.tab-content').forEach(tc => tc.classList.remove('active'));
+  document.getElementById('tab-' + tabName).classList.add('active');
+  if (tabName === 'chat') loadChatSessions();
+}
+
+// Chat functions
+async function loadChatSessions() {
+  try {
+    const chats = await api('GET', API + '/api/chats');
+    const list = document.getElementById('chatSessionsList');
+    list.innerHTML = chats.map(c => `
+      <div class="chat-session-item ${c.id === currentChatId ? 'active' : ''}" onclick="openChat('${c.id}')">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.title)}</span>
+        <span class="delete-btn" onclick="event.stopPropagation();deleteChat('${c.id}')">✕</span>
+      </div>
+    `).join('') || '<div style="color:#9ca3af;font-size:.82rem;padding:8px">Нет чатов</div>';
+  } catch (e) {
+    toast('Ошибка загрузки чатов', false);
+  }
+}
+
+async function createNewChat() {
+  try {
+    const data = await api('POST', API + '/api/chats');
+    currentChatId = data.id;
+    await loadChatSessions();
+    openChat(data.id);
+  } catch (e) {
+    toast('Ошибка создания чата', false);
+  }
+}
+
+async function openChat(sessionId) {
+  currentChatId = sessionId;
+  try {
+    const data = await api('GET', API + '/api/chats/' + sessionId);
+    const container = document.getElementById('chatMessages');
+    container.innerHTML = data.messages.map(m => `
+      <div class="chat-msg ${m.role}">
+        ${esc(m.content)}
+        <div class="msg-time">${new Date(m.timestamp).toLocaleString('ru')}</div>
+      </div>
+    `).join('') || '<div class="chat-empty">Начните диалог...</div>';
+    container.scrollTop = container.scrollHeight;
+    await loadChatSessions();
+  } catch (e) {
+    toast('Ошибка загрузки чата', false);
+  }
+}
+
+async function sendMessage() {
+  const input = document.getElementById('chatInput');
+  const content = input.value.trim();
+  if (!content) return;
+  if (!currentChatId) {
+    toast('Сначала создайте чат', false);
+    return;
+  }
+  const now = new Date().toLocaleString('ru');
+  const container = document.getElementById('chatMessages');
+  // Remove empty placeholder if present
+  const empty = container.querySelector('.chat-empty');
+  if (empty) empty.remove();
+  // Append user message immediately
+  const userDiv = document.createElement('div');
+  userDiv.className = 'chat-msg user';
+  userDiv.innerHTML = esc(content) + '<div class="msg-time">' + now + '</div>';
+  container.appendChild(userDiv);
+  input.value = '';
+  const btn = document.getElementById('sendBtn');
+  btn.disabled = true;
+  btn.textContent = '...';
+  try {
+    const data = await api('POST', API + '/api/chats/' + currentChatId + '/message', { content });
+    // Append AI response
+    const lastMsg = data.messages[data.messages.length - 1];
+    const aiDiv = document.createElement('div');
+    aiDiv.className = 'chat-msg ' + lastMsg.role;
+    aiDiv.innerHTML = esc(lastMsg.content) + '<div class="msg-time">' + new Date(lastMsg.timestamp).toLocaleString('ru') + '</div>';
+    container.appendChild(aiDiv);
+    await loadChatSessions();
+  } catch (e) {
+    toast('Ошибка отправки', false);
+    // Remove user message on error
+    container.removeChild(userDiv);
+  }
+  btn.disabled = false;
+  btn.textContent = 'Отправить';
+  container.scrollTop = container.scrollHeight;
+}
+
+async function deleteChat(sessionId) {
+  if (!confirm('Удалить этот чат?')) return;
+  try {
+    await api('DELETE', API + '/api/chats/' + sessionId);
+    if (currentChatId === sessionId) {
+      currentChatId = null;
+      document.getElementById('chatMessages').innerHTML = '<div class="chat-empty">Чат удалён</div>';
+    }
+    await loadChatSessions();
+    toast('Чат удалён');
+  } catch (e) {
+    toast('Ошибка удаления', false);
+  }
+}
 
 async function loadEvents(page){
   if(page) currentPage = page;
