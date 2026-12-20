@@ -99,8 +99,8 @@ tr:hover{background:#f0f7ff}
 <div class="container">
   <!-- Tabs -->
   <div class="tabs">
-    <button class="tab-btn active" onclick="switchTab('events')">📋 Мероприятия</button>
-    <button class="tab-btn" onclick="switchTab('chat')">💬 ИИ-чат</button>
+    <button class="tab-btn active" data-tab="events" onclick="switchTab('events')">📋 Мероприятия</button>
+    <button class="tab-btn" data-tab="chat" onclick="switchTab('chat')">💬 ИИ-чат</button>
   </div>
 
   <!-- Events Tab -->
@@ -120,7 +120,7 @@ tr:hover{background:#f0f7ff}
         <label>Лимит участников</label><input type="number" id="c_limit" min="1" value="10">
         <label>Тег</label>
         <div class="tags-input">
-          <select id="c_tag"><option value="tag_eco_1">🌿 Экологическое</option><option value="tag_soc_1">🤝 Социальное</option><option value="tag_evn_1">🎪 Событийное</option><option value="tag_int_1">🧠 Интеллектуальное</option><option value="tag_don_1">🩸 Донорское</option></select>
+          <select id="c_tag"></select>
         </div>
         <br><button type="submit" class="btn btn-primary">Создать</button>
       </form>
@@ -204,13 +204,7 @@ tr:hover{background:#f0f7ff}
     </div>
     <div class="form-group">
       <label>Направления</label>
-      <div class="tag-select" id="m_tags">
-        <label><input type="checkbox" value="tag_eco_1"><span>🌿 Экологическое</span></label>
-        <label><input type="checkbox" value="tag_soc_1"><span>🤝 Социальное</span></label>
-        <label><input type="checkbox" value="tag_evn_1"><span>🎪 Событийное</span></label>
-        <label><input type="checkbox" value="tag_int_1"><span>🧠 Интеллектуальное</span></label>
-        <label><input type="checkbox" value="tag_don_1"><span>🩸 Донорское</span></label>
-      </div>
+      <div class="tag-select" id="m_tags"></div>
     </div>
     <div class="form-actions">
       <button class="btn" onclick="closeModal()">Отмена</button>
@@ -223,7 +217,22 @@ tr:hover{background:#f0f7ff}
 
 <script>
 const API = '';
-const TAG_LABELS = {tag_eco_1:'🌿 Эко',tag_soc_1:'🤝 Соц',tag_evn_1:'🎪 Событ',tag_int_1:'🧠 Интел',tag_don_1:'🩸 Донор'};
+// Single source of truth for volunteer categories (labels + short badge text).
+const TAGS = [
+  {value:'tag_eco_1', label:'🌿 Экологическое', short:'🌿 Эко'},
+  {value:'tag_soc_1', label:'🤝 Социальное', short:'🤝 Соц'},
+  {value:'tag_evn_1', label:'🎪 Событийное', short:'🎪 Событ'},
+  {value:'tag_int_1', label:'🧠 Интеллектуальное', short:'🧠 Интел'},
+  {value:'tag_don_1', label:'🩸 Донорское', short:'🩸 Донор'},
+];
+const TAG_LABELS = Object.fromEntries(TAGS.map(t => [t.value, t.short]));
+
+function renderTagInputs(){
+  document.getElementById('c_tag').innerHTML = TAGS
+    .map(t => `<option value="${t.value}">${t.label}</option>`).join('');
+  document.getElementById('m_tags').innerHTML = TAGS
+    .map(t => `<label><input type="checkbox" value="${t.value}"><span>${t.label}</span></label>`).join('');
+}
 
 function toast(msg, ok=true){
   const el=document.getElementById('status');
@@ -231,10 +240,13 @@ function toast(msg, ok=true){
   setTimeout(()=>el.className='',3000);
 }
 
-async function api(method,url,body){
-  const opts={method,headers:{'Content-Type':'application/json'}};
-  if(body) opts.body=JSON.stringify(body);
-  const r=await fetch(API+url,opts);
+async function api(method,path,body){
+  const opts={method,headers:{}};
+  if(body!==undefined){
+    opts.headers['Content-Type']='application/json';
+    opts.body=JSON.stringify(body);
+  }
+  const r=await fetch(API+path,opts);
   const data=await r.json().catch(()=>null);
   if(!r.ok) throw new Error(data?.detail||r.statusText);
   return data;
@@ -246,8 +258,8 @@ let currentChatId = null;
 
 // Tab switching
 function switchTab(tabName) {
-  document.querySelectorAll('.tab-btn').forEach((btn, i) => {
-    btn.classList.toggle('active', (tabName === 'events' && i === 0) || (tabName === 'chat' && i === 1));
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === tabName);
   });
   document.querySelectorAll('.tab-content').forEach(tc => tc.classList.remove('active'));
   document.getElementById('tab-' + tabName).classList.add('active');
@@ -255,9 +267,24 @@ function switchTab(tabName) {
 }
 
 // Chat functions
+function fmtDateTime(iso){
+  return new Date(iso).toLocaleString('ru');
+}
+
+function chatMessageInner(m){
+  return esc(m.content) + '<div class="msg-time">' + fmtDateTime(m.timestamp) + '</div>';
+}
+
+function createChatMessageEl(m){
+  const el = document.createElement('div');
+  el.className = 'chat-msg ' + m.role;
+  el.innerHTML = chatMessageInner(m);
+  return el;
+}
+
 async function loadChatSessions() {
   try {
-    const chats = await api('GET', API + '/api/chats');
+    const chats = await api('GET', '/api/chats');
     const list = document.getElementById('chatSessionsList');
     list.innerHTML = chats.map(c => `
       <div class="chat-session-item ${c.id === currentChatId ? 'active' : ''}" onclick="openChat('${c.id}')">
@@ -272,7 +299,7 @@ async function loadChatSessions() {
 
 async function createNewChat() {
   try {
-    const data = await api('POST', API + '/api/chats');
+    const data = await api('POST', '/api/chats');
     currentChatId = data.id;
     await loadChatSessions();
     openChat(data.id);
@@ -284,14 +311,11 @@ async function createNewChat() {
 async function openChat(sessionId) {
   currentChatId = sessionId;
   try {
-    const data = await api('GET', API + '/api/chats/' + sessionId);
+    const data = await api('GET', '/api/chats/' + sessionId);
     const container = document.getElementById('chatMessages');
-    container.innerHTML = data.messages.map(m => `
-      <div class="chat-msg ${m.role}">
-        ${esc(m.content)}
-        <div class="msg-time">${new Date(m.timestamp).toLocaleString('ru')}</div>
-      </div>
-    `).join('') || '<div class="chat-empty">Начните диалог...</div>';
+    container.innerHTML = data.messages.map(m =>
+      `<div class="chat-msg ${m.role}">${chatMessageInner(m)}</div>`
+    ).join('') || '<div class="chat-empty">Начните диалог...</div>';
     container.scrollTop = container.scrollHeight;
     await loadChatSessions();
   } catch (e) {
@@ -307,28 +331,21 @@ async function sendMessage() {
     toast('Сначала создайте чат', false);
     return;
   }
-  const now = new Date().toLocaleString('ru');
   const container = document.getElementById('chatMessages');
   // Remove empty placeholder if present
   const empty = container.querySelector('.chat-empty');
   if (empty) empty.remove();
   // Append user message immediately
-  const userDiv = document.createElement('div');
-  userDiv.className = 'chat-msg user';
-  userDiv.innerHTML = esc(content) + '<div class="msg-time">' + now + '</div>';
+  const userDiv = createChatMessageEl({role:'user', content, timestamp:new Date().toISOString()});
   container.appendChild(userDiv);
   input.value = '';
   const btn = document.getElementById('sendBtn');
   btn.disabled = true;
   btn.textContent = '...';
   try {
-    const data = await api('POST', API + '/api/chats/' + currentChatId + '/message', { content });
+    const data = await api('POST', '/api/chats/' + currentChatId + '/message', { content });
     // Append AI response
-    const lastMsg = data.messages[data.messages.length - 1];
-    const aiDiv = document.createElement('div');
-    aiDiv.className = 'chat-msg ' + lastMsg.role;
-    aiDiv.innerHTML = esc(lastMsg.content) + '<div class="msg-time">' + new Date(lastMsg.timestamp).toLocaleString('ru') + '</div>';
-    container.appendChild(aiDiv);
+    container.appendChild(createChatMessageEl(data.messages[data.messages.length - 1]));
     await loadChatSessions();
   } catch (e) {
     toast('Ошибка отправки', false);
@@ -343,7 +360,7 @@ async function sendMessage() {
 async function deleteChat(sessionId) {
   if (!confirm('Удалить этот чат?')) return;
   try {
-    await api('DELETE', API + '/api/chats/' + sessionId);
+    await api('DELETE', '/api/chats/' + sessionId);
     if (currentChatId === sessionId) {
       currentChatId = null;
       document.getElementById('chatMessages').innerHTML = '<div class="chat-empty">Чат удалён</div>';
@@ -358,13 +375,11 @@ async function deleteChat(sessionId) {
 async function loadEvents(page){
   if(page) currentPage = page;
   try{
-    const r=await fetch(API+'/api/events?page='+currentPage+'&page_size='+pageSize);
-    const data=await r.json();
+    const data=await api('GET','/api/events?page='+currentPage+'&page_size='+pageSize);
     window._events=data.items;
-    const evts=data.items;
     document.getElementById('totalCount').textContent=data.total;
     const tbody=document.getElementById('eventsBody');
-    tbody.innerHTML=evts.map(e=>`<tr>
+    tbody.innerHTML=data.items.map(e=>`<tr>
       <td style="font-size:.7rem;max-width:90px;overflow:hidden;text-overflow:ellipsis" title="${e.id}">${e.id.slice(0,8)}</td>
       <td><strong>${esc(e.title)}</strong><br><small>${esc(e.description?.slice(0,60))}</small></td>
       <td>${e.date_time?new Date(e.date_time).toLocaleDateString('ru'):'—'}</td>
@@ -377,7 +392,7 @@ async function loadEvents(page){
       </td>
     </tr>`).join('');
     renderPagination(data);
-    updateStats(data.total);
+    updateStats();
   }catch(e){toast(e.message,false);}
 }
 
@@ -391,13 +406,13 @@ function renderPagination(data){
 }
 
 async function seedData(){
-  try{await api('POST',API+'/api/seed');toast('Seed выполнен!');loadEvents();}
+  try{await api('POST','/api/seed');toast('Seed выполнен!');loadEvents();}
   catch(e){toast(e.message,false);}
 }
 
-async function updateStats(n){
+async function updateStats(){
   try{
-    const h=await api('GET',API+'/api/health');
+    const h=await api('GET','/api/health');
     document.getElementById('stats').innerHTML=`
       <div class="stat"><div class="num">${h.events_count}</div><div class="lbl">Событий</div></div>
       <div class="stat"><div class="num">${h.qdrant_points}</div><div class="lbl">Векторов</div></div>
@@ -409,7 +424,7 @@ async function doSearch(){
   const q=document.getElementById('s_query').value.trim();
   if(!q)return;
   try{
-    const res=await api('POST',API+'/api/search',{query:q,top_k:5});
+    const res=await api('POST','/api/search',{query:q,top_k:5});
     const el=document.getElementById('searchResults');
     if(!res.length){el.innerHTML='<p>Ничего не найдено</p>';return;}
     el.innerHTML=res.map(r=>`<div style="padding:8px;border-bottom:1px solid #e5e7eb">
@@ -421,7 +436,7 @@ async function doSearch(){
 
 async function deleteEvent(id){
   if(!confirm('Удалить мероприятие?'))return;
-  try{await api('DELETE',API+'/api/events/'+id);toast('Удалено');loadEvents();}
+  try{await api('DELETE','/api/events/'+id);toast('Удалено');loadEvents();}
   catch(e){toast(e.message,false);}
 }
 
@@ -455,7 +470,7 @@ async function saveEvent(){
   const tags=[...document.querySelectorAll('#m_tags input:checked')].map(cb=>cb.value);
   if(tags.length===0){toast('Выберите хотя бы один тег',false);return;}
   try{
-    await api('PUT',API+'/api/events/'+id,{
+    await api('PUT','/api/events/'+id,{
       title,
       description:document.getElementById('m_desc').value,
       date_time:document.getElementById('m_date').value||null,
@@ -523,11 +538,12 @@ document.getElementById('createForm').addEventListener('submit',async e=>{
       participation_limit:parseInt(document.getElementById('c_limit').value)||10,
       tags:[document.getElementById('c_tag').value]
     };
-    await api('POST',API+'/api/events',body);
+    await api('POST','/api/events',body);
     toast('Создано!');e.target.reset();loadEvents();
   }catch(err){toast(err.message,false);}
 });
 
+renderTagInputs();
 loadEvents();
 </script>
 </body>

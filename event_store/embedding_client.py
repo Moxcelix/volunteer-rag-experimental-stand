@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import logging
-import os
 from typing import List, Optional
+
+from shared.llm_client import (
+    DEFAULT_EMBEDDING_MODEL,
+    build_cloud_client,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -15,28 +19,15 @@ class EmbeddingClient:
     def __init__(
         self,
         api_key: Optional[str] = None,
-        model: str = "ai-sage/Giga-Embeddings-instruct-3B",
+        model: str = DEFAULT_EMBEDDING_MODEL,
     ) -> None:
         self.model = model
-        self._client = self._build_client(api_key)
+        self._client = build_cloud_client(api_key, component="Embeddings")
 
-    def _build_client(self, api_key: Optional[str]):
-        """Create OpenAI-compatible client for embeddings."""
-        try:
-            from openai import OpenAI
-        except ImportError:  # pragma: no cover
-            logger.warning("openai SDK not installed. Embeddings disabled.")
-            return None
-
-        key = api_key or os.getenv("CLOUD_API_KEY")
-        if not key:
-            logger.warning("No CLOUD_API_KEY set. Embeddings disabled.")
-            return None
-
-        return OpenAI(
-            api_key=key,
-            base_url="https://foundation-models.api.cloud.ru/v1",
-        )
+    @property
+    def is_available(self) -> bool:
+        """True when the embedding API client is configured."""
+        return self._client is not None
 
     def embed(self, text: str) -> Optional[List[float]]:
         """

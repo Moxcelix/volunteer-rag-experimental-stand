@@ -12,10 +12,11 @@ import json
 import logging
 import sys
 from pathlib import Path
-from typing import Sequence
+
+from shared.llm_client import DEFAULT_CHAT_MODEL
 
 from .classifier import GigaChatIntentClassifier
-from .intent import CompositeUserIntent
+from .intent import IntentClassificationResult
 
 logger = logging.getLogger(__name__)
 
@@ -32,23 +33,35 @@ def _parse_history(raw: list[str]) -> list[tuple[str, str]]:
     return result
 
 
-def _handle_single(query: str, history: list[tuple[str, str]] | None, args) -> None:
-    """Run single classification and print result."""
-    classifier = GigaChatIntentClassifier(
+def _make_classifier(args) -> GigaChatIntentClassifier:
+    """Build a classifier configured from CLI arguments."""
+    return GigaChatIntentClassifier(
         model_name=args.model,
         temperature=args.temperature,
     )
 
-    result = classifier.classify(query, history)
 
-    output = {
-        "query": query,
-        "history": [{"role": r, "content": c} for r, c in (history or [])],
-        "model": result.model_name,
-        "intent": result.intent.to_dict(),
-        "raw_response": result.raw_response,
-    }
+def _result_payload(
+    query: str,
+    result: IntentClassificationResult,
+    history: list[tuple[str, str]] | None = None,
+) -> dict:
+    """Format a classification result for JSON output."""
+    payload: dict = {"query": query}
+    if history is not None:
+        payload["history"] = [
+            {"role": role, "content": content} for role, content in history
+        ]
+    payload["model"] = result.model_name
+    payload["intent"] = result.intent.to_dict()
+    payload["raw_response"] = result.raw_response
+    return payload
 
+
+def _handle_single(query: str, history: list[tuple[str, str]] | None, args) -> None:
+    """Run single classification and print result."""
+    result = _make_classifier(args).classify(query, history)
+    output = _result_payload(query, result, history or [])
     print(json.dumps(output, ensure_ascii=False, indent=2))
 
 
@@ -64,22 +77,12 @@ def _handle_batch(batch_path: str, args) -> None:
     queries = data.get("queries", [])
     histories = data.get("histories", [None] * len(queries))
 
-    classifier = GigaChatIntentClassifier(
-        model_name=args.model,
-        temperature=args.temperature,
-    )
+    results = _make_classifier(args).classify_batch(queries, histories)
 
-    results = classifier.classify_batch(queries, histories)
-
-    output = []
-    for result, query in zip(results, queries):
-        output.append({
-            "query": query,
-            "intent": result.intent.to_dict(),
-            "model": result.model_name,
-            "raw_response": result.raw_response,
-        })
-
+    output = [
+        _result_payload(query, result)
+        for result, query in zip(results, queries)
+    ]
     print(json.dumps(output, ensure_ascii=False, indent=2))
 
 
@@ -89,8 +92,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--model", "-m",
-        default="GigaChat/GigaChat-4-708B-A41",
-        help="GigaChat model name (default: GigaChat-3-Lightning)",
+        default=DEFAULT_CHAT_MODEL,
+        help=f"GigaChat model name (default: {DEFAULT_CHAT_MODEL})",
     )
     parser.add_argument(
         "--temperature", "-t",

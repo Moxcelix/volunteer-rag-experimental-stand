@@ -1,9 +1,5 @@
 """Tests for intent_classifier.classifier module."""
 
-import json
-
-import pytest
-
 from intent_classifier.classifier import (
     GigaChatIntentClassifier,
     IntentClassificationResult,

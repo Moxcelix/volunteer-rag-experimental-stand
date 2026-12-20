@@ -12,26 +12,25 @@ FastAPI server providing:
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import datetime
 import json
 import logging
 import os
-import sys
 from pathlib import Path
 from typing import List, Optional
 
 from fastapi import FastAPI, HTTPException, Query, UploadFile, File
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
-from chat_store.models import ChatMessage, ChatSession
+from chat_store.models import ChatSession
 from chat_store.store import ChatStore
 from event_store.embedding_client import EmbeddingClient
-from event_store.models import Event, TAG_LABELS, VALID_TAGS
+from event_store.models import Event, EventBase
 from event_store.storage import EventStore
 from event_store.vector_store import QdrantVectorStore
-from intent_classifier.classifier import GigaChatIntentClassifier
 from rag_system.pipeline import RagPipeline
 
 logging.basicConfig(
@@ -58,15 +57,52 @@ rag_pipeline = RagPipeline(
     qdrant_url=os.getenv("QDRANT_URL"),
     event_store=store,
     embedding_client=embedding_client,
+    vector_store=vector_db,
 )
+
+
+# ---------------------------------------------------------------------------
+# Helpers — vectorization
+# ---------------------------------------------------------------------------
+
+def _vectorize_event(event: Event) -> Optional[List[float]]:
+    """Vectorize an event and upsert it into Qdrant. Returns the vector."""
+    vector = embedding_client.embed(event.text_for_embedding())
+    if vector is not None:
+        vector_db.upsert(
+            doc_id=event.id,
+            vector=vector,
+            metadata=event.vector_payload(),
+        )
+    else:
+        logger.warning("Could not embed event %s, skipping vector sync.", event.id)
+    return vector
+
 
 # ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """On startup: init Qdrant collection, then vectorize all events."""
+    logger.info("=== Startup: initializing vector DB ===")
+    vector_db.init_collection()
+
+    events = store.get_all()
+    if not events:
+        logger.info("No events to sync on startup.")
+    else:
+        synced = sum(1 for event in events if _vectorize_event(event) is not None)
+        logger.info("Startup sync complete: %d/%d events vectorized", synced, len(events))
+
+    yield
+
+
 app = FastAPI(
     title="Volunteer RAG Experimental Stand",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 # Mount static files for web UI
@@ -76,90 +112,26 @@ if static_dir.exists():
 
 
 # ---------------------------------------------------------------------------
-# Startup — init Qdrant collection + vectorize all events
-# ---------------------------------------------------------------------------
-
-@app.on_event("startup")
-async def startup_sync():
-    """On startup: init Qdrant collection, then vectorize all events."""
-    logger.info("=== Startup: initializing vector DB ===")
-    vector_db.init_collection()
-
-    events = store.get_all()
-    if not events:
-        logger.info("No events to sync on startup.")
-        return
-
-    synced = 0
-    for event in events:
-        text = event.text_for_embedding()
-        vector = embedding_client.embed(text)
-        if vector is not None:
-            vector_db.upsert(
-                doc_id=event.id,
-                vector=vector,
-                metadata={
-                    "event_id": event.id,
-                    "title": event.title,
-                    "description": event.description,
-                    "tags": event.tags,
-                    "location": event.location,
-                }
-            )
-            synced += 1
-        else:
-            logger.warning("Could not embed event %s, skipping vector sync.", event.id)
-
-    logger.info("Startup sync complete: %d/%d events vectorized", synced, len(events))
-
-
-# ---------------------------------------------------------------------------
-# Helpers — vectorize on create/update
-# ---------------------------------------------------------------------------
-
-def _vectorize_event(event: Event) -> Optional[List[float]]:
-    """Vectorize an event and upsert into Qdrant. Returns the vector."""
-    text = event.text_for_embedding()
-    vector = embedding_client.embed(text)
-    if vector is not None:
-        vector_db.upsert(
-            doc_id=event.id,
-            vector=vector,
-            metadata={
-                "event_id": event.id,
-                "title": event.title,
-                "description": event.description,
-                "tags": event.tags,
-                "location": event.location,
-            }
-        )
-    return vector
-
-
-# ---------------------------------------------------------------------------
 # Pydantic schemas for request bodies
 # ---------------------------------------------------------------------------
 
-class EventCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
-    description: str = Field(default="", max_length=10000)
-    date_time: Optional[str] = None
-    location: str = Field(default="", max_length=500)
-    hours: int = Field(ge=0, default=0)
-    participation_limit: int = Field(ge=1, default=10)
-    participation_count: int = Field(ge=0, default=0)
-    tags: List[str] = Field(default_factory=list)
+class EventCreate(EventBase):
+    """Request body for creating an event."""
 
 
 class EventUpdate(BaseModel):
-    title: Optional[str] = None
-    description: Optional[str] = None
-    date_time: Optional[str] = None
-    location: Optional[str] = None
-    hours: Optional[int] = None
-    participation_limit: Optional[int] = None
-    participation_count: Optional[int] = None
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    description: Optional[str] = Field(default=None, max_length=10000)
+    date_time: Optional[datetime] = None
+    location: Optional[str] = Field(default=None, max_length=500)
+    hours: Optional[int] = Field(default=None, ge=0)
+    participation_limit: Optional[int] = Field(default=None, ge=1)
+    participation_count: Optional[int] = Field(default=None, ge=0)
     tags: Optional[List[str]] = None
+
+
+# Fields that affect the embedding text; changing them requires re-vectorization.
+VECTOR_FIELDS = {"title", "description", "location", "tags"}
 
 
 class VectorSearchRequest(BaseModel):
@@ -182,11 +154,7 @@ class VectorSearchResult(BaseModel):
 @app.post("/api/events", response_model=dict, status_code=201)
 def create_event(body: EventCreate):
     """Create a new event and vectorize it."""
-    try:
-        event = Event(**body.model_dump())
-    except Exception as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
+    event = Event(**body.model_dump())
     store.create(event)
     _vectorize_event(event)
     return {"id": event.id, "message": "Event created and vectorized"}
@@ -200,7 +168,7 @@ def list_events(page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, le=
     start = (page - 1) * page_size
     end = start + page_size
     page_events = all_events[start:end]
-    
+
     return {
         "items": [e.to_dict() for e in page_events],
         "total": total,
@@ -221,7 +189,7 @@ def get_event(event_id: str):
 
 @app.put("/api/events/{event_id}", response_model=dict)
 def update_event(event_id: str, body: EventUpdate):
-    """Update an event and re-vectorize if content changed."""
+    """Update an event and re-vectorize if searchable content changed."""
     event = store.get(event_id)
     if event is None:
         raise HTTPException(status_code=404, detail="Event not found")
@@ -230,20 +198,16 @@ def update_event(event_id: str, body: EventUpdate):
     if not updates:
         return {"id": event_id, "message": "No changes"}
 
-    if "date_time" in updates and isinstance(updates["date_time"], str):
-        updates["date_time"] = datetime.fromisoformat(
-            updates["date_time"].replace("Z", "+00:00")
-        )
+    # Validate the merged result so partial updates keep the event consistent
+    # (e.g. tags still contain at least one valid tag).
+    try:
+        validated = Event.model_validate({**event.to_dict(), **updates})
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
+    updated = store.update(event_id, validated.model_dump(exclude={"id"}))
 
-    # Check if vectorization is needed
-    needs_revectorize = any(k in ("title", "description", "location", "tags") for k in updates)
-
-    updated = store.update(event_id, updates)
-    if updated is None:
-        raise HTTPException(status_code=404, detail="Event not found")
-
-    if needs_revectorize:
+    if updated is not None and any(key in VECTOR_FIELDS for key in updates):
         _vectorize_event(updated)
 
     return {"id": event_id, "message": "Event updated"}
@@ -300,7 +264,7 @@ def health():
         "status": "ok",
         "events_count": store.count(),
         "qdrant_points": qdrant_count,
-        "embedding": "enabled" if embedding_client._client else "disabled",
+        "embedding": "enabled" if embedding_client.is_available else "disabled",
     }
 
 
@@ -314,68 +278,10 @@ def web_ui():
 
 
 # ---------------------------------------------------------------------------
-# Seed sample data
+# Sample data — shared by seed and batch import template
 # ---------------------------------------------------------------------------
 
-@app.post("/api/seed", status_code=201)
-def seed_data():
-    """Seed with sample events if store is empty."""
-    if store.count() > 0:
-        return {"message": f"Store already has {store.count()} events, skipping seed."}
-
-    samples = [
-        {
-            "title": "Посадка деревьев в парке",
-            "description": "Поможем посадить 200 деревьев в городском парке. Работаем в команде с лесниками, учимся уходу за молодыми деревьями.",
-            "date_time": "2026-04-15T10:00:00",
-            "location": "Парк Горького, главная аллея",
-            "hours": 4,
-            "participation_limit": 30,
-            "tags": ["tag_eco_1"],
-        },
-        {
-            "title": "Помощь в организации городского фестиваля",
-            "description": "Принимаем волонтёров для помощи на городском фестивале еды. Расстановка зон, регистрация гостей, навигация.",
-            "date_time": "2026-05-01T09:00:00",
-            "location": "Центральная площадь, г. Москва",
-            "hours": 8,
-            "participation_limit": 50,
-            "tags": ["tag_evn_1"],
-        },
-        {
-            "title": "Обучение детей программированию",
-            "description": "Проводим бесплатный курс по основам программирования для детей 10-14 лет. Нужны волонтёры с опытом в Python или Scratch.",
-            "location": "Библиотека им. Ленина, ауд. 301",
-            "date_time": "2026-04-20T14:00:00",
-            "hours": 3,
-            "participation_limit": 10,
-            "tags": ["tag_int_1"],
-        },
-        {
-            "title": "Раздача продуктов в продовольственном банке",
-            "description": "Помощь в сортировке и упаковке продуктовых наборов для семей в трудной жизненной ситуации.",
-            "location": "Склад Продпродовольственного банка, ул. Ленина 42",
-            "hours": 5,
-            "participation_limit": 20,
-            "tags": ["tag_soc_1"],
-        },
-    ]
-
-    created = 0
-    for data in samples:
-        event = Event.from_dict(data)
-        store.create(event)
-        _vectorize_event(event)
-        created += 1
-
-    return {"message": f"Seeded {created} events", "count": created}
-
-
-# ---------------------------------------------------------------------------
-# Batch import from JSON
-# ---------------------------------------------------------------------------
-
-TEMPLATE_DATA = [
+SAMPLE_EVENTS = [
     {
         "title": "Посадка деревьев в парке",
         "description": "Поможем посадить 200 деревьев в городском парке. Работаем в команде с лесниками, учимся уходу за молодыми деревьями.",
@@ -383,7 +289,6 @@ TEMPLATE_DATA = [
         "location": "Парк Горького, главная аллея",
         "hours": 4,
         "participation_limit": 30,
-        "participation_count": 0,
         "tags": ["tag_eco_1"],
     },
     {
@@ -393,20 +298,51 @@ TEMPLATE_DATA = [
         "location": "Центральная площадь, г. Москва",
         "hours": 8,
         "participation_limit": 50,
-        "participation_count": 0,
         "tags": ["tag_evn_1"],
     },
     {
         "title": "Обучение детей программированию",
         "description": "Проводим бесплатный курс по основам программирования для детей 10-14 лет. Нужны волонтёры с опытом в Python или Scratch.",
-        "date_time": "2026-04-20T14:00:00",
         "location": "Библиотека им. Ленина, ауд. 301",
+        "date_time": "2026-04-20T14:00:00",
         "hours": 3,
         "participation_limit": 10,
-        "participation_count": 0,
         "tags": ["tag_int_1"],
     },
+    {
+        "title": "Раздача продуктов в продовольственном банке",
+        "description": "Помощь в сортировке и упаковке продуктовых наборов для семей в трудной жизненной ситуации.",
+        "location": "Склад Продпродовольственного банка, ул. Ленина 42",
+        "hours": 5,
+        "participation_limit": 20,
+        "tags": ["tag_soc_1"],
+    },
 ]
+
+# Import template: the first three samples with every field exposed.
+TEMPLATE_DATA = [
+    {**sample, "participation_count": 0}
+    for sample in SAMPLE_EVENTS[:3]
+]
+
+
+@app.post("/api/seed", status_code=201)
+def seed_data():
+    """Seed with sample events if store is empty."""
+    if store.count() > 0:
+        return {"message": f"Store already has {store.count()} events, skipping seed."}
+
+    for data in SAMPLE_EVENTS:
+        event = Event.from_dict(data)
+        store.create(event)
+        _vectorize_event(event)
+
+    return {"message": f"Seeded {len(SAMPLE_EVENTS)} events", "count": len(SAMPLE_EVENTS)}
+
+
+# ---------------------------------------------------------------------------
+# Batch import from JSON
+# ---------------------------------------------------------------------------
 
 
 @app.get("/api/template")
@@ -439,6 +375,7 @@ def batch_import(file: UploadFile = File(...)):
     created = 0
     skipped = 0
     errors = []
+    existing_titles = {e.title for e in store.get_all()}
 
     for i, item in enumerate(data):
         try:
@@ -448,13 +385,13 @@ def batch_import(file: UploadFile = File(...)):
             continue
 
         # Check for duplicate title (simple dedup)
-        existing = [e for e in store.get_all() if e.title == event.title]
-        if existing:
+        if event.title in existing_titles:
             skipped += 1
             continue
 
         store.create(event)
         _vectorize_event(event)
+        existing_titles.add(event.title)
         created += 1
 
     result = {
@@ -486,9 +423,21 @@ class ChatMessageResponse(BaseModel):
     messages: List[dict]
 
 
-def _generate_placeholder_response(user_message: str) -> str:
-    """Placeholder AI response. Later replaced with LLM integration."""
-    return f"Получил ваш вопрос: «{user_message[:100]}{'...' if len(user_message) > 100 else ''}»\n\n(Здесь будет ответ от LLM после интеграции)"
+def _get_session_or_404(session_id: str) -> ChatSession:
+    """Fetch a chat session or raise 404."""
+    session = chat_store.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    return session
+
+
+def _chat_response(session: ChatSession) -> ChatMessageResponse:
+    """Serialize a chat session for API responses."""
+    return ChatMessageResponse(
+        session_id=session.id,
+        title=session.title,
+        messages=[m.to_dict() for m in session.messages],
+    )
 
 
 @app.post("/api/chats", response_model=dict, status_code=201)
@@ -515,30 +464,17 @@ def list_chats():
 @app.get("/api/chats/{session_id}", response_model=ChatMessageResponse)
 def get_chat(session_id: str):
     """Get a chat session with all messages."""
-    session = chat_store.get_session(session_id)
-    if session is None:
-        raise HTTPException(status_code=404, detail="Chat session not found")
-    return ChatMessageResponse(
-        session_id=session.id,
-        title=session.title,
-        messages=[m.to_dict() for m in session.messages],
-    )
+    return _chat_response(_get_session_or_404(session_id))
 
 
 @app.post("/api/chats/{session_id}/message", response_model=ChatMessageResponse)
 def send_message(session_id: str, body: ChatMessageRequest):
     """Send a message to a chat session. Returns AI response from RAG pipeline."""
-    session = chat_store.get_session(session_id)
-    if session is None:
-        raise HTTPException(status_code=404, detail="Chat session not found")
+    session = _get_session_or_404(session_id)
 
-    # Store user message
+    # History is everything said before this new user message.
+    history = [(m.role, m.content) for m in session.messages]
     chat_store.add_message(session_id, "user", body.content)
-
-    # Build history from session messages (excluding the user message we just added)
-    history = [
-        (m.role, m.content) for m in session.messages[:-1]
-    ]
 
     # Run RAG pipeline
     try:
@@ -553,13 +489,8 @@ def send_message(session_id: str, body: ChatMessageRequest):
         ai_text = f"Получил ваш вопрос: «{body.content[:100]}»\n\n(Ошибка при обработке — проверьте логи)"
 
     # Store AI response
-    session = chat_store.add_message(session_id, "assistant", ai_text)
-
-    return ChatMessageResponse(
-        session_id=session.id,
-        title=session.title,
-        messages=[m.to_dict() for m in session.messages],
-    )
+    chat_store.add_message(session_id, "assistant", ai_text)
+    return _chat_response(_get_session_or_404(session_id))
 
 
 @app.delete("/api/chats/{session_id}")

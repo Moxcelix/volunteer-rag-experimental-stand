@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import logging
-import os
 from typing import Optional
+
+from shared.llm_client import (
+    DEFAULT_CHAT_MODEL,
+    build_cloud_client,
+    chat_completion,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -25,24 +30,7 @@ class QueryRewriter:
     """Rewrites queries using LLM based on intent analysis."""
 
     def __init__(self, api_key: Optional[str] = None) -> None:
-        self._client = self._build_client(api_key)
-
-    def _build_client(self, api_key: Optional[str]):
-        try:
-            from openai import OpenAI
-        except ImportError:
-            logger.warning("openai SDK not installed. Query rewriting disabled.")
-            return None
-
-        key = api_key or os.getenv("CLOUD_API_KEY")
-        if not key:
-            logger.warning("No CLOUD_API_KEY set. Query rewriting disabled.")
-            return None
-
-        return OpenAI(
-            api_key=key,
-            base_url="https://foundation-models.api.cloud.ru/v1",
-        )
+        self._client = build_cloud_client(api_key, component="Query rewriting")
 
     def rewrite(
         self,
@@ -70,18 +58,17 @@ class QueryRewriter:
             user_msg += f"\ncontext: {context}"
 
         try:
-            response = self._client.chat.completions.create(
-                model="GigaChat/GigaChat-4-708B-A41",
-                messages=[
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": user_msg},
-                ],
+            rewritten = chat_completion(
+                self._client,
+                model=DEFAULT_CHAT_MODEL,
+                system_prompt=SYSTEM_PROMPT,
+                user_prompt=user_msg,
                 temperature=0.0,
                 max_tokens=500,
             )
-            rewritten = response.choices[0].message.content or query
+            rewritten = rewritten.strip() or query
             logger.info("Query rewritten: %s → %s", query, rewritten[:100])
-            return rewritten.strip()
+            return rewritten
         except Exception:
             logger.exception("Query rewrite failed, using original query")
             return query

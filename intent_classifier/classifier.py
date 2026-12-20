@@ -5,10 +5,15 @@ Handles intent classification for single and multi-turn dialogues.
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 from typing import Sequence
+
+from shared.llm_client import (
+    DEFAULT_CHAT_MODEL,
+    build_cloud_client,
+    chat_completion,
+)
+from shared.text_utils import format_dialogue_history, strip_code_fences
 
 from .intent import CompositeUserIntent, IntentClassificationResult
 
@@ -53,47 +58,24 @@ class GigaChatIntentClassifier:
 
     def __init__(
         self,
-        model_name: str = "GigaChat/GigaChat-4-708B-A41",
+        model_name: str = DEFAULT_CHAT_MODEL,
         access_token: str | None = None,
         temperature: float = 0.0,
-        strict_json: bool = True,
     ) -> None:
         self.model_name = model_name
         self.temperature = temperature
-        self.strict_json = strict_json
-        self._client = self._build_client(access_token)
+        self._client = build_cloud_client(
+            access_token,
+            component="Intent classification",
+        )
 
     # -- internal helpers ---------------------------------------------------
-
-    def _build_client(self, access_token: str | None):
-        """Create OpenAI-compatible client for GigaChat via cloud.ru."""
-        try:
-            from openai import OpenAI
-        except ImportError:  # pragma: no cover
-            logger.warning(
-                "openai SDK not installed. Running in mock mode. "
-                "Install with: pip install openai"
-            )
-            return None
-
-        api_key = access_token or os.getenv("CLOUD_API_KEY")
-        if not api_key:
-            logger.warning("No CLOUD_API_KEY set. Classification will use mock mode.")
-            return None
-
-        return OpenAI(
-            api_key=api_key,
-            base_url="https://foundation-models.api.cloud.ru/v1",
-        )
 
     def _build_user_message(self, query: str, history: Sequence[tuple[str, str]] | None = None) -> str:
         """Build the user prompt, optionally including dialogue history."""
         history_context = ""
         if history:
-            lines = []
-            for role, content in history:
-                lines.append(f"{role}: {content}")
-            history_context = "История диалога:\n" + "\n".join(lines) + "\n"
+            history_context = "История диалога:\n" + format_dialogue_history(history) + "\n"
 
         return CLASSIFICATION_USER_TEMPLATE.format(
             query=query,
@@ -102,14 +84,7 @@ class GigaChatIntentClassifier:
 
     def _parse_response(self, raw: str) -> CompositeUserIntent:
         """Parse LLM raw response into CompositeUserIntent."""
-        # Strip markdown code fences if present
-        cleaned = raw.strip()
-        if cleaned.startswith("```"):
-            lines = cleaned.splitlines()
-            # Remove first and last lines (fences)
-            cleaned = "\n".join(lines[1:-1])
-
-        return CompositeUserIntent.from_json(cleaned)
+        return CompositeUserIntent.from_json(strip_code_fences(raw))
 
     # -- public API ---------------------------------------------------------
 
@@ -129,12 +104,11 @@ class GigaChatIntentClassifier:
             IntentClassificationResult with parsed intent.
         """
         user_message = self._build_user_message(query, history)
-        logger.info(self.model_name)
 
         if self._client is None:
             # Mock mode — return a default intent without calling API
             logger.info("Mock mode: returning default intent for query: %s", query)
-            result = IntentClassificationResult(
+            return IntentClassificationResult(
                 intent=CompositeUserIntent(
                     is_in_scope=False,
                     target_entities=[],
@@ -143,36 +117,26 @@ class GigaChatIntentClassifier:
                 raw_response="{}",
                 model_name=self.model_name,
             )
-            return result
 
         try:
-            response = self._client.chat.completions.create(
+            raw_response = chat_completion(
+                self._client,
                 model=self.model_name,
-                messages=[
-                    {"role": "system", "content": CLASSIFICATION_SYSTEM_PROMPT},
-                    {"role": "user", "content": user_message},
-                ],
+                system_prompt=CLASSIFICATION_SYSTEM_PROMPT,
+                user_prompt=user_message,
                 temperature=self.temperature,
                 max_tokens=2500,
             )
-
-            raw_response = ""
-            if response and response.choices:
-                raw_response = response.choices[0].message.content or ""
-
-            logger.info("GigaChat raw response: %s", raw_response)
-
-            intent = self._parse_response(raw_response)
-
-            return IntentClassificationResult(
-                intent=intent,
-                raw_response=raw_response,
-                model_name=self.model_name,
-            )
-
-        except Exception as exc:
-            logger.error("Intent classification failed: %s", exc, exc_info=True)
+        except Exception:
+            logger.exception("Intent classification failed")
             raise
+
+        logger.info("GigaChat raw response: %s", raw_response)
+        return IntentClassificationResult(
+            intent=self._parse_response(raw_response),
+            raw_response=raw_response,
+            model_name=self.model_name,
+        )
 
     def classify_batch(
         self,

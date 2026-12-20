@@ -3,10 +3,9 @@ Pydantic model for composite user intent.
 Represents a multi-dimensional characterization of user's information need.
 """
 
-import json
 from typing import Literal
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class IntentConstraints(BaseModel):
@@ -32,15 +31,8 @@ class CompositeUserIntent(BaseModel):
     action_types: list[
         Literal["recommend", "list_browse", "explain_details", "register_apply"]
     ] = Field(default_factory=list)
-    constraints: IntentConstraints = Field(default_factory=lambda: IntentConstraints(
-        has_explicit_filters=False,
-        has_exclusions=False,
-        has_implicit_preferences=False,
-    ))
-    context_dependencies: ContextDependencies = Field(default_factory=lambda: ContextDependencies(
-        requires_dialogue_history=False,
-        requires_user_profile=False,
-    ))
+    constraints: IntentConstraints = Field(default_factory=IntentConstraints)
+    context_dependencies: ContextDependencies = Field(default_factory=ContextDependencies)
 
     def to_dict(self) -> dict:
         return self.model_dump()

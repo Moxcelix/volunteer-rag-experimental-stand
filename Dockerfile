@@ -11,6 +11,7 @@ COPY intent_classifier/ ./intent_classifier/
 COPY event_store/ ./event_store/
 COPY chat_store/ ./chat_store/
 COPY rag_system/ ./rag_system/
+COPY shared/ ./shared/
 COPY static/ ./static/
 COPY server.py .
 

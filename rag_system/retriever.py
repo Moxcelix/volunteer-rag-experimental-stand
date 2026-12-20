@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
+
+from event_store.vector_store import QdrantVectorStore
 
 logger = logging.getLogger(__name__)
 
@@ -19,28 +20,30 @@ class SearchResult:
 
 
 class MockStore:
-    """Mock store that always returns 'nothing found'."""
+    """Store that always returns 'nothing found' (articles/projects placeholders)."""
 
-    def search(self, query: str) -> List[Dict[str, Any]]:
-        logger.info("Mock store search (no results): %s", query[:80])
+    def __init__(self, name: str = "mock") -> None:
+        self._name = name
+
+    def search(
+        self,
+        query_vector: List[float],
+        query_text: str,
+        top_k: int = 5,
+    ) -> List[Dict[str, Any]]:
+        logger.info("Mock store '%s' search (no results): %s", self._name, query_text[:80])
         return []
 
 
 class QdrantRetriever:
     """Retriever for Qdrant vector store (events)."""
 
-    def __init__(self, qdrant_url: Optional[str] = None) -> None:
-        self._client = self._build_client(qdrant_url)
-
-    def _build_client(self, qdrant_url: Optional[str]):
-        try:
-            from qdrant_client import QdrantClient
-        except ImportError:
-            logger.warning("qdrant-client not installed.")
-            return None
-
-        url = qdrant_url or os.getenv("QDRANT_URL", "http://localhost:6333")
-        return QdrantClient(url=url, timeout=10)
+    def __init__(
+        self,
+        qdrant_url: Optional[str] = None,
+        vector_store: Optional[QdrantVectorStore] = None,
+    ) -> None:
+        self._vector_store = vector_store or QdrantVectorStore(url=qdrant_url)
 
     def search(
         self,
@@ -49,39 +52,22 @@ class QdrantRetriever:
         top_k: int = 5,
     ) -> List[Dict[str, Any]]:
         """Search events in Qdrant by vector similarity."""
-        if self._client is None:
-            logger.warning("Qdrant client not available")
-            return []
-
-        try:
-            response = self._client.query_points(
-                collection_name="events",
-                query=query_vector,
-                limit=top_k,
-                with_payload=True,
-            )
-
-            results = []
-            for hit in response.points:
-                payload = hit.payload or {}
-                results.append({
-                    "event_id": payload.get("event_id", hit.id),
-                    "title": payload.get("title", ""),
-                    "description": payload.get("description", ""),
-                    "location": payload.get("location", ""),
-                    "tags": payload.get("tags", []),
-                    "score": round(hit.score, 4),
-                })
-
-            logger.info("Qdrant search returned %d results", len(results))
-            return results
-        except Exception:
-            logger.exception("Qdrant search failed")
-            return []
+        results = []
+        for score, payload in self._vector_store.search(query_vector, top_k=top_k):
+            results.append({
+                "event_id": payload.get("event_id", ""),
+                "title": payload.get("title", ""),
+                "description": payload.get("description", ""),
+                "location": payload.get("location", ""),
+                "tags": payload.get("tags", []),
+                "score": round(score, 4),
+            })
+        logger.info("Qdrant search returned %d results", len(results))
+        return results
 
 
 class EventStoreRetriever:
-    """Retriever for in-memory event store (uses store singleton)."""
+    """Retriever for in-memory event store (direct id lookups)."""
 
     def __init__(self, store=None) -> None:
         self._store = store
@@ -103,11 +89,17 @@ class Retriever:
         self,
         qdrant_url: Optional[str] = None,
         event_store=None,
+        vector_store: Optional[QdrantVectorStore] = None,
     ) -> None:
-        self.qdrant = QdrantRetriever(qdrant_url)
-        self.articles = MockStore()
-        self.projects = MockStore()
+        self.qdrant = QdrantRetriever(qdrant_url=qdrant_url, vector_store=vector_store)
+        self.articles = MockStore("articles")
+        self.projects = MockStore("projects")
         self.events_by_id = EventStoreRetriever(event_store)
+        self._stores = {
+            "events": self.qdrant,
+            "articles": self.articles,
+            "projects": self.projects,
+        }
 
     def search(
         self,
@@ -117,40 +109,26 @@ class Retriever:
         top_k: int = 5,
     ) -> List[SearchResult]:
         """
-        Search across multiple stores based on targets.
+        Search across the requested stores.
 
         Args:
             query_vector: Embedding vector for the query.
             query_text: Original query text.
-            targets: List of stores to search (e.g., ["events", "articles"]).
+            targets: Stores to search (e.g., ["events", "articles"]).
             top_k: Number of results per store.
 
         Returns:
             List of SearchResult objects.
         """
         results = []
-
-        if "events" in targets:
-            docs = self.qdrant.search(query_vector, query_text, top_k)
+        for target in targets:
+            store = self._stores.get(target)
+            if store is None:
+                logger.warning("Unknown search target: %s", target)
+                continue
             results.append(SearchResult(
-                store_name="events",
-                documents=docs,
-                query=query_text,
-            ))
-
-        if "articles" in targets:
-            docs = self.articles.search(query_text)
-            results.append(SearchResult(
-                store_name="articles",
-                documents=docs,
-                query=query_text,
-            ))
-
-        if "projects" in targets:
-            docs = self.projects.search(query_text)
-            results.append(SearchResult(
-                store_name="projects",
-                documents=docs,
+                store_name=target,
+                documents=store.search(query_vector, query_text, top_k),
                 query=query_text,
             ))
 

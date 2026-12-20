@@ -26,8 +26,9 @@ TAG_LABELS = {
 }
 
 
-class Event(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+class EventBase(BaseModel):
+    """Event fields shared by API input schemas and the persisted Event model."""
+
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=10000)
     date_time: Optional[datetime] = None
@@ -35,7 +36,7 @@ class Event(BaseModel):
     hours: int = Field(ge=0, default=0)
     participation_limit: int = Field(ge=1, default=10)
     participation_count: int = Field(ge=0, default=0)
-    tags: List[str] = Field(default_factory=list)
+    tags: List[str] = Field(default_factory=list, validate_default=True)
 
     @field_validator("tags")
     @classmethod
@@ -47,17 +48,16 @@ class Event(BaseModel):
             raise ValueError(f"Invalid tags: {invalid}. Valid: {VALID_TAGS}")
         return list(dict.fromkeys(v))  # unique, preserve order
 
+
+class Event(EventBase):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+
     def to_dict(self) -> dict:
-        d = self.model_dump()
-        if self.date_time:
-            d["date_time"] = self.date_time.isoformat()
-        return d
+        return self.model_dump(mode="json")
 
     @classmethod
     def from_dict(cls, data: dict) -> Event:
-        if isinstance(data.get("date_time"), str):
-            data["date_time"] = datetime.fromisoformat(data["date_time"])
-        return cls(**data)
+        return cls.model_validate(dict(data))
 
     def text_for_embedding(self) -> str:
         """Build a structured text string for vectorization."""
@@ -74,3 +74,13 @@ class Event(BaseModel):
             parts.append(f"Направления: {', '.join(tag_labels)}")
 
         return "\n".join(parts)
+
+    def vector_payload(self) -> dict:
+        """Payload stored in the vector DB alongside the embedding."""
+        return {
+            "event_id": self.id,
+            "title": self.title,
+            "description": self.description,
+            "tags": self.tags,
+            "location": self.location,
+        }

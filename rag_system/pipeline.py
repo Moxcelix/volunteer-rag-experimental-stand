@@ -12,12 +12,14 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
+from event_store.vector_store import QdrantVectorStore
 from intent_classifier.classifier import GigaChatIntentClassifier, IntentClassificationResult
 from intent_classifier.intent import CompositeUserIntent
 from rag_system.intent_analyzer import IntentAnalysis, analyze_intent
 from rag_system.query_rewriter import QueryRewriter
 from rag_system.retriever import Retriever, SearchResult
 from rag_system.response_generator import ResponseGenerator
+from shared.text_utils import format_dialogue_history
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,7 @@ class RagPipeline:
         event_store=None,
         embedding_client=None,
         intent_classifier: Optional[GigaChatIntentClassifier] = None,
+        vector_store: Optional[QdrantVectorStore] = None,
     ) -> None:
         # Use provided classifier or create new one
         self.classifier = intent_classifier or GigaChatIntentClassifier(
@@ -46,6 +49,7 @@ class RagPipeline:
         self.retriever = Retriever(
             qdrant_url=qdrant_url,
             event_store=event_store,
+            vector_store=vector_store,
         )
         self.generator = ResponseGenerator(api_key=api_key)
 
@@ -80,7 +84,7 @@ class RagPipeline:
         # Step 3: Rewrite query if needed
         rewritten_query = query
         if analysis.needs_query_rewrite:
-            context = self._build_context(history) if history else None
+            context = format_dialogue_history(history) if history else None
             rewritten_query = self.rewriter.rewrite(query, analysis.rewrite_reason, context)
             logger.info("Query rewritten: %s → %s", query[:60], rewritten_query[:60])
 
@@ -134,9 +138,3 @@ class RagPipeline:
             ],
             "response": response,
         }
-
-    @staticmethod
-    def _build_context(history: List[tuple[str, str]]) -> str:
-        """Build context string from dialogue history."""
-        lines = [f"{role}: {content}" for role, content in history]
-        return "\n".join(lines)
