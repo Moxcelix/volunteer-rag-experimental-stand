@@ -5,6 +5,7 @@ from .llm_client import (
     CLOUD_API_BASE_URL,
     DEFAULT_CHAT_MODEL,
     DEFAULT_EMBEDDING_MODEL,
+    TokenUsage,
     build_cloud_client,
     chat_completion,
 )
@@ -15,6 +16,7 @@ __all__ = [
     "DEFAULT_CHAT_MODEL",
     "DEFAULT_EMBEDDING_MODEL",
     "JsonFileStore",
+    "TokenUsage",
     "build_cloud_client",
     "chat_completion",
     "format_dialogue_history",

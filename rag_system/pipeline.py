@@ -15,17 +15,21 @@ from typing import Any, Dict, List, Optional
 from event_store.vector_store import QdrantVectorStore
 from intent_classifier.classifier import GigaChatIntentClassifier, IntentClassificationResult
 from intent_classifier.intent import CompositeUserIntent
+from rag_system.base import BaseRagPipeline
 from rag_system.intent_analyzer import IntentAnalysis, analyze_intent
 from rag_system.query_rewriter import QueryRewriter
 from rag_system.retriever import Retriever, SearchResult
 from rag_system.response_generator import ResponseGenerator
+from shared.llm_client import TokenUsage
 from shared.text_utils import format_dialogue_history
 
 logger = logging.getLogger(__name__)
 
 
-class RagPipeline:
-    """End-to-end RAG pipeline for volunteer platform queries."""
+class RagPipeline(BaseRagPipeline):
+    """End-to-end modular RAG pipeline for volunteer platform queries."""
+
+    rag_type = "modular"
 
     def __init__(
         self,
@@ -58,6 +62,8 @@ class RagPipeline:
         query: str,
         history: Optional[List[tuple[str, str]]] = None,
         top_k: int = 5,
+        usage: Optional[TokenUsage] = None,
+        profile: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Run the full RAG pipeline for a single query.
@@ -66,14 +72,22 @@ class RagPipeline:
             query: User query.
             history: Optional dialogue history.
             top_k: Number of results per store.
+            usage: Optional token usage accumulator.
+            profile: Optional user profile dict (interests + about) for rewriting.
 
         Returns:
-            Dict with keys: intent, analysis, rewritten_query, search_results, response
+            Dict with keys: rag_type, intent, analysis, rewritten_query,
+            search_results, response, token_usage
         """
+        tracker = usage or TokenUsage()
         logger.info("=== RAG Pipeline start: %s ===", query[:80])
 
         # Step 1: Classify intent
-        classification: IntentClassificationResult = self.classifier.classify(query, history)
+        classification: IntentClassificationResult = self.classifier.classify(
+            query,
+            history,
+            usage=tracker,
+        )
         intent: CompositeUserIntent = classification.intent
         logger.info("Intent classified: %s", intent.to_dict())
 
@@ -85,13 +99,19 @@ class RagPipeline:
         rewritten_query = query
         if analysis.needs_query_rewrite:
             context = format_dialogue_history(history) if history else None
-            rewritten_query = self.rewriter.rewrite(query, analysis.rewrite_reason, context)
+            rewritten_query = self.rewriter.rewrite(
+                query,
+                analysis.rewrite_reason,
+                context,
+                profile=profile,
+                usage=tracker,
+            )
             logger.info("Query rewritten: %s → %s", query[:60], rewritten_query[:60])
 
         # Step 4: Retrieve from stores
         search_results: List[SearchResult] = []
         if analysis.search_targets and self.embedding_client:
-            query_vector = self.embedding_client.embed(rewritten_query)
+            query_vector = self.embedding_client.embed(rewritten_query, usage=tracker)
             if query_vector:
                 search_results = self.retriever.search(
                     query_vector=query_vector,
@@ -116,10 +136,12 @@ class RagPipeline:
             retrieved_docs=all_docs,
             target_entities=intent.target_entities,
             action_types=intent.action_types,
+            usage=tracker,
         )
 
         logger.info("=== RAG Pipeline complete ===")
         return {
+            "rag_type": self.rag_type,
             "intent": intent.to_dict(),
             "analysis": {
                 "needs_query_rewrite": analysis.needs_query_rewrite,
@@ -137,4 +159,5 @@ class RagPipeline:
                 for sr in search_results
             ],
             "response": response,
+            "token_usage": tracker.to_dict(),
         }

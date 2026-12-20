@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from shared.llm_client import (
     DEFAULT_CHAT_MODEL,
+    TokenUsage,
     build_cloud_client,
     chat_completion,
 )
@@ -60,6 +61,7 @@ class ResponseGenerator:
         retrieved_docs: List[Dict[str, Any]],
         target_entities: List[str],
         action_types: List[str],
+        usage: Optional[TokenUsage] = None,
     ) -> Dict[str, Any]:
         """
         Generate a response using LLM with retrieved context.
@@ -69,6 +71,7 @@ class ResponseGenerator:
             retrieved_docs: List of retrieved documents from retriever.
             target_entities: Intent target entities.
             action_types: Intent action types.
+            usage: Optional token usage accumulator.
 
         Returns:
             Dict with text, events, intent_detected.
@@ -95,6 +98,7 @@ class ResponseGenerator:
                 user_prompt=user_message,
                 temperature=0.0,
                 max_tokens=2500,
+                usage=usage,
             )
             result = self._parse_response(raw or "{}")
             logger.info(

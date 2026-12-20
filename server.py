@@ -7,7 +7,8 @@ FastAPI server providing:
 - Intent classification (GigaChat)
 - Web interface (single-page HTML)
 - Batch import from JSON + template download
-- AI chat with session history
+- AI chat with session history and selectable RAG pipeline (naive / modular)
+- Benchmark lab: template upload, background runs, per-query tokens and metrics
 """
 
 from __future__ import annotations
@@ -25,13 +26,23 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from chat_store.models import ChatSession
+from benchmark import (
+    BENCHMARK_TEMPLATE,
+    BenchmarkError,
+    BenchmarkRunner,
+    parse_benchmark_cases,
+)
+from chat_store.models import ChatMessage, ChatSession
 from chat_store.store import ChatStore
 from event_store.embedding_client import EmbeddingClient
 from event_store.models import Event, EventBase
 from event_store.storage import EventStore
 from event_store.vector_store import QdrantVectorStore
+from profile_store import ProfileStore, UserProfile
+from rag_system.naive_pipeline import NaiveRagPipeline
 from rag_system.pipeline import RagPipeline
+from rag_system.registry import RAG_TYPE_INFO
+from shared.llm_client import TokenUsage
 
 logging.basicConfig(
     level=logging.INFO,
@@ -50,14 +61,32 @@ store = EventStore(data_path=os.path.join(data_dir, "events_data.json"))
 vector_db = QdrantVectorStore(url=os.getenv("QDRANT_URL"))
 embedding_client = EmbeddingClient()
 chat_store = ChatStore(data_path=os.path.join(data_dir, "chats_data.json"))
+profile_store = ProfileStore(data_path=os.path.join(data_dir, "profile_data.json"))
 
-# RAG pipeline — single instance shared across all requests
-rag_pipeline = RagPipeline(
-    api_key=os.getenv("CLOUD_API_KEY"),
-    qdrant_url=os.getenv("QDRANT_URL"),
-    event_store=store,
-    embedding_client=embedding_client,
-    vector_store=vector_db,
+# RAG pipelines — selectable mechanisms, shared across all requests
+rag_pipelines = {
+    "modular": RagPipeline(
+        api_key=os.getenv("CLOUD_API_KEY"),
+        qdrant_url=os.getenv("QDRANT_URL"),
+        event_store=store,
+        embedding_client=embedding_client,
+        vector_store=vector_db,
+    ),
+    "naive": NaiveRagPipeline(
+        api_key=os.getenv("CLOUD_API_KEY"),
+        qdrant_url=os.getenv("QDRANT_URL"),
+        embedding_client=embedding_client,
+        vector_store=vector_db,
+    ),
+}
+
+# Backward-compatible alias for the default (modular) pipeline
+rag_pipeline = rag_pipelines["modular"]
+
+# Benchmark runner — uses the same pipeline instances and the current user profile
+benchmark_runner = BenchmarkRunner(
+    rag_pipelines,
+    profile_provider=profile_store.prompt_profile,
 )
 
 
@@ -79,22 +108,41 @@ def _vectorize_event(event: Event) -> Optional[List[float]]:
     return vector
 
 
+def _sync_events_to_vector_db() -> tuple[int, int]:
+    """Vectorize only events that have no point in Qdrant yet."""
+    events = store.get_all()
+    if not events:
+        logger.info("No events to sync on startup.")
+        return 0, 0
+
+    indexed_ids = vector_db.existing_ids([event.id for event in events])
+    pending = [event for event in events if event.id not in indexed_ids]
+    skipped = len(events) - len(pending)
+
+    if not pending:
+        logger.info("Startup sync: all %d events already indexed, nothing to do.", len(events))
+        return 0, skipped
+
+    synced = sum(1 for event in pending if _vectorize_event(event) is not None)
+    logger.info(
+        "Startup sync complete: %d/%d events vectorized (%d already indexed)",
+        synced,
+        len(events),
+        skipped,
+    )
+    return synced, skipped
+
+
 # ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """On startup: init Qdrant collection, then vectorize all events."""
+    """On startup: init Qdrant collection, then vectorize events missing in Qdrant."""
     logger.info("=== Startup: initializing vector DB ===")
     vector_db.init_collection()
-
-    events = store.get_all()
-    if not events:
-        logger.info("No events to sync on startup.")
-    else:
-        synced = sum(1 for event in events if _vectorize_event(event) is not None)
-        logger.info("Startup sync complete: %d/%d events vectorized", synced, len(events))
+    _sync_events_to_vector_db()
 
     yield
 
@@ -409,12 +457,115 @@ def batch_import(file: UploadFile = File(...)):
 
 
 # ---------------------------------------------------------------------------
+# User profile
+# ---------------------------------------------------------------------------
+
+class ProfileUpdate(BaseModel):
+    interests: List[str] = Field(default_factory=list)
+    about: str = Field(default="", max_length=4000)
+
+
+@app.get("/api/profile", response_model=dict)
+def get_profile():
+    """Return the current user profile (interests + about)."""
+    return profile_store.get().to_dict()
+
+
+@app.put("/api/profile", response_model=dict)
+def update_profile(body: ProfileUpdate):
+    """Update user profile used by modular RAG query rewriting."""
+    try:
+        profile = UserProfile(**body.model_dump())
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return profile_store.update(profile).to_dict()
+
+
+# ---------------------------------------------------------------------------
+# RAG selection & Benchmark lab
+# ---------------------------------------------------------------------------
+
+class BenchmarkRunRequest(BaseModel):
+    rag_type: str = Field(default="modular")
+
+
+@app.get("/api/rag-types", response_model=List[dict])
+def list_rag_types():
+    """List selectable RAG pipelines (naive, modular, ...)."""
+    return RAG_TYPE_INFO
+
+
+@app.get("/api/benchmark/template")
+def download_benchmark_template():
+    """Download a JSON template for the benchmark dataset."""
+    return JSONResponse(content=BENCHMARK_TEMPLATE)
+
+
+@app.post("/api/benchmark", response_model=dict)
+def upload_benchmark(file: UploadFile = File(...)):
+    """
+    Upload a benchmark JSON file.
+
+    Expected format: array of {"query": str, "expected_event_ids": [str]}.
+    """
+    try:
+        content = file.file.read()
+        data = json.loads(content.decode("utf-8"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid JSON: {exc}")
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Failed to read file: {exc}")
+
+    try:
+        cases, errors = parse_benchmark_cases(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    if errors:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "Invalid benchmark rows", "errors": errors[:20]},
+        )
+    if not cases:
+        raise HTTPException(status_code=422, detail="Benchmark must contain at least one case")
+
+    try:
+        return benchmark_runner.load(cases, name=file.filename)
+    except BenchmarkError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@app.get("/api/benchmark", response_model=dict)
+def get_benchmark():
+    """Return the currently loaded benchmark dataset."""
+    return benchmark_runner.benchmark_snapshot()
+
+
+@app.get("/api/benchmark/run", response_model=dict)
+def get_benchmark_run():
+    """Return benchmark run progress, metrics and per-row results."""
+    return benchmark_runner.run_snapshot()
+
+
+@app.post("/api/benchmark/run", response_model=dict)
+def start_benchmark_run(body: BenchmarkRunRequest):
+    """Start a background benchmark run for the selected RAG pipeline."""
+    if body.rag_type not in rag_pipelines:
+        raise HTTPException(status_code=422, detail=f"Unknown rag_type: {body.rag_type}")
+    try:
+        return benchmark_runner.start(body.rag_type)
+    except BenchmarkError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+# ---------------------------------------------------------------------------
 # Chat API
 # ---------------------------------------------------------------------------
 
 class ChatMessageRequest(BaseModel):
     session_id: Optional[str] = None
     content: str
+    rag_type: str = "modular"
 
 
 class ChatMessageResponse(BaseModel):
@@ -431,12 +582,53 @@ def _get_session_or_404(session_id: str) -> ChatSession:
     return session
 
 
+def _event_card(event: Event) -> dict:
+    """Event fields needed to render a mini-card in a chat answer."""
+    return {
+        "id": event.id,
+        "title": event.title,
+        "description": event.description,
+        "date_time": event.date_time.isoformat() if event.date_time else None,
+        "location": event.location,
+        "hours": event.hours,
+        "participation_limit": event.participation_limit,
+        "participation_count": event.participation_count,
+        "tags": event.tags,
+        "deleted": False,
+    }
+
+
+def _chat_message_dict(message: ChatMessage) -> dict:
+    """Serialize a chat message and enrich recommended event ids with card data."""
+    data = message.to_dict()
+    cards = []
+    for event_id in message.event_ids:
+        event = store.get(event_id)
+        if event is not None:
+            cards.append(_event_card(event))
+        else:
+            cards.append({
+                "id": event_id,
+                "title": "Мероприятие недоступно",
+                "description": "",
+                "date_time": None,
+                "location": "",
+                "hours": 0,
+                "participation_limit": 0,
+                "participation_count": 0,
+                "tags": [],
+                "deleted": True,
+            })
+    data["events"] = cards
+    return data
+
+
 def _chat_response(session: ChatSession) -> ChatMessageResponse:
     """Serialize a chat session for API responses."""
     return ChatMessageResponse(
         session_id=session.id,
         title=session.title,
-        messages=[m.to_dict() for m in session.messages],
+        messages=[_chat_message_dict(m) for m in session.messages],
     )
 
 
@@ -469,27 +661,51 @@ def get_chat(session_id: str):
 
 @app.post("/api/chats/{session_id}/message", response_model=ChatMessageResponse)
 def send_message(session_id: str, body: ChatMessageRequest):
-    """Send a message to a chat session. Returns AI response from RAG pipeline."""
+    """Send a message to a chat session. Returns AI response from selected RAG pipeline."""
     session = _get_session_or_404(session_id)
+    pipeline = rag_pipelines.get(body.rag_type)
+    if pipeline is None:
+        raise HTTPException(status_code=422, detail=f"Unknown rag_type: {body.rag_type}")
 
     # History is everything said before this new user message.
     history = [(m.role, m.content) for m in session.messages]
     chat_store.add_message(session_id, "user", body.content)
 
-    # Run RAG pipeline
+    tracker = TokenUsage()
+    usage_payload = tracker.to_dict()
+    event_ids: List[str] = []
+    profile = profile_store.prompt_profile()
     try:
-        result = rag_pipeline.run(
+        result = pipeline.run(
             query=body.content,
             history=history,
             top_k=5,
+            usage=tracker,
+            profile=profile,
         )
-        ai_text = result["response"]["text"]
+        response_payload = result.get("response") or {}
+        ai_text = response_payload.get("text", "")
+        raw_event_ids = response_payload.get("events") or []
+        event_ids = [
+            str(item).strip()
+            for item in raw_event_ids
+            if isinstance(item, str) and item.strip()
+        ]
+        usage_payload = result.get("token_usage") or tracker.to_dict()
     except Exception:
-        logger.exception("RAG pipeline failed, using fallback")
+        logger.exception("RAG pipeline (%s) failed, using fallback", body.rag_type)
         ai_text = f"Получил ваш вопрос: «{body.content[:100]}»\n\n(Ошибка при обработке — проверьте логи)"
+        usage_payload = tracker.to_dict()
+        event_ids = []
 
-    # Store AI response
-    chat_store.add_message(session_id, "assistant", ai_text)
+    # Store AI response with per-request token usage and recommended event ids
+    chat_store.add_message(
+        session_id,
+        "assistant",
+        ai_text,
+        usage=usage_payload,
+        event_ids=event_ids,
+    )
     return _chat_response(_get_session_or_404(session_id))
 
 

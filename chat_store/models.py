@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -15,6 +15,8 @@ class ChatMessage(BaseModel):
     role: str  # "user" or "assistant"
     content: str
     timestamp: datetime = Field(default_factory=datetime.now)
+    usage: Optional[dict] = None  # token usage of the request that produced the message
+    event_ids: List[str] = Field(default_factory=list)  # events recommended by RAG answer
 
     def to_dict(self) -> dict:
         return self.model_dump(mode="json")

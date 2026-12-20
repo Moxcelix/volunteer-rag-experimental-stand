@@ -110,9 +110,9 @@ flowchart LR
 volunteer-rag-experimental-stand/
 ├── server.py                      # FastAPI: CRUD, поиск, seed/import, чат, UI, lifespan
 ├── static/
-│   └── index.html                 # SPA: события + чат (HTML/CSS/JS в одном файле)
+│   └── index.html                 # SPA: события + чат + лаборатория бенчмарков (HTML/CSS/JS в одном файле)
 ├── shared/                        # Общая инфраструктура
-│   ├── llm_client.py              # Фабрика OpenAI-совместимого клиента, chat_completion, модели
+│   ├── llm_client.py              # Фабрика OpenAI-клиента, chat_completion, TokenUsage, модели
 │   ├── text_utils.py              # strip_code_fences, format_dialogue_history
 │   └── json_store.py              # JsonFileStore[T] — JSON-персистентность для pydantic-моделей
 ├── event_store/                   # Домен мероприятий
@@ -121,22 +121,33 @@ volunteer-rag-experimental-stand/
 │   ├── embedding_client.py        # EmbeddingClient (cloud.ru embeddings)
 │   └── vector_store.py            # QdrantVectorStore (collection "events")
 ├── chat_store/                    # Домен чатов
-│   ├── models.py                  # ChatMessage, ChatSession, DEFAULT_CHAT_TITLE
+│   ├── models.py                  # ChatMessage (+ usage, event_ids), ChatSession, DEFAULT_CHAT_TITLE
 │   └── store.py                   # ChatStore(JsonFileStore[ChatSession])
+├── profile_store/                 # Профиль пользователя (интересы + «о себе»)
+│   ├── models.py                  # UserProfile, to_prompt_dict
+│   └── storage.py                 # ProfileStore — один JSON-объект profile_data.json
 ├── intent_classifier/             # Классификатор намерения
 │   ├── intent.py                  # CompositeUserIntent и вложенные модели
 │   ├── classifier.py              # GigaChatIntentClassifier + промпты
 │   ├── cli.py                     # CLI: single / batch
 │   └── __main__.py                # python -m intent_classifier
 ├── rag_system/                    # RAG-конвейер
-│   ├── pipeline.py                # RagPipeline — оркестратор
+│   ├── base.py                    # BaseRagPipeline — общий интерфейс механизмов RAG
+│   ├── registry.py                # RAG_TYPE_INFO / RAG_TYPE_IDS — метаданные выбора RAG
+│   ├── pipeline.py                # RagPipeline — модульный оркестратор (intent → rewrite → search → LLM)
+│   ├── naive_pipeline.py          # NaiveRagPipeline — запрос → эмбеддинг → поиск → LLM
 │   ├── intent_analyzer.py         # IntentAnalysis, analyze_intent
 │   ├── query_rewriter.py          # QueryRewriter
 │   ├── retriever.py               # Retriever, QdrantRetriever, MockStore, EventStoreRetriever
 │   ├── response_generator.py      # ResponseGenerator + промпты + fallback
 │   └── schemas.py                 # RagResponse (text, events, intent_detected)
-├── tests/                         # pytest: intent, classifier, shared, stores, RAG, API-смоук
+├── benchmark/                     # Лаборатория бенчмарков
+│   ├── models.py                  # BenchmarkCase, BENCHMARK_TEMPLATE, parse_benchmark_cases
+│   ├── metrics.py                 # extract_event_ids, build_row, compute_metrics
+│   └── runner.py                  # BenchmarkRunner — фоновый прогон, прогресс, состояние
+├── tests/                         # pytest: intent, classifier, shared, stores, RAG, benchmark, API-смоук
 ├── specs/                         # Спецификации (этот файл + intent-classifier.md)
+├── benchmark_example.json         # Пример заполненного бенчмарка (id из тестового набора)
 ├── Dockerfile
 ├── docker-compose.yml
 ├── pyproject.toml
@@ -148,15 +159,17 @@ volunteer-rag-experimental-stand/
 
 | Модуль / класс | Ответственность | Ключевые методы |
 |---|---|---|
-| `shared/llm_client.py` | Единая точка создания OpenAI-совместимого клиента cloud.ru и вызова chat completion | `build_cloud_client(api_key, component)`, `chat_completion(client, system_prompt, user_prompt, model, temperature, max_tokens)` |
+| `shared/llm_client.py` | Единая точка создания OpenAI-совместимого клиента cloud.ru, вызова chat completion и учёта токенов | `TokenUsage`, `build_cloud_client`, `chat_completion(..., usage=TokenUsage)`, `extract_chat_usage`, `extract_embedding_usage` |
 | `shared/text_utils.py` | Текстовые утилиты для LLM-компонентов | `strip_code_fences(raw)`, `format_dialogue_history(history)` |
 | `shared/json_store.py` | Базовый in-memory стор pydantic-моделей с сохранением в JSON-файл | `_load`, `_save`, `get_by_id`, `get_all`, `count` |
 | `event_store/models.py` | Модель мероприятия, валидация тегов, текст для эмбеддинга, payload для Qdrant | `EventBase`, `Event.to_dict/from_dict`, `text_for_embedding`, `vector_payload` |
 | `event_store/storage.py` | CRUD мероприятий поверх `JsonFileStore[Event]` | `create`, `get`, `update`, `delete` (+ унаследованные `get_all`, `count`) |
 | `event_store/embedding_client.py` | Получение embedding-вектора через cloud.ru | `embed`, `embed_batch`, `is_available` |
-| `event_store/vector_store.py` | Работа с Qdrant: коллекция, upsert, delete, поиск, count | `init_collection`, `upsert`, `delete`, `search`, `count` |
-| `chat_store/models.py` | Модели чата | `ChatMessage`, `ChatSession`, `DEFAULT_CHAT_TITLE` |
-| `chat_store/store.py` | Сессии и сообщения чата, авто-заголовок | `create_session`, `get_session`, `add_message`, `delete_session` |
+| `event_store/vector_store.py` | Работа с Qdrant: коллекция, upsert, delete, поиск, count, проверка существующих точек | `init_collection`, `upsert`, `delete`, `existing_ids`, `search`, `count` |
+| `chat_store/models.py` | Модели чата | `ChatMessage` (`role`, `content`, `timestamp`, `usage`, `event_ids`), `ChatSession`, `DEFAULT_CHAT_TITLE` |
+| `chat_store/store.py` | Сессии и сообщения чата, авто-заголовок, token usage и рекомендованные event_id | `create_session`, `get_session`, `add_message`, `delete_session` |
+| `profile_store/models.py` | Профиль пользователя: интересы (коды тегов) и «о себе» | `UserProfile`, `to_dict/from_dict`, `to_prompt_dict` (интересы → русские метки) |
+| `profile_store/storage.py` | JSON-персистентность профиля (`DATA_DIR/profile_data.json`) | `ProfileStore.get/update/prompt_profile` |
 | `intent_classifier/intent.py` | Контракт результата классификации | `CompositeUserIntent`, `IntentConstraints`, `ContextDependencies`, `IntentClassificationResult` |
 | `intent_classifier/classifier.py` | Классификация намерения через LLM; mock-режим | `classify(query, history)`, `classify_batch(queries, histories)` |
 | `intent_classifier/cli.py` | CLI для одиночной/пакетной классификации | `single`, `batch` |
@@ -164,9 +177,15 @@ volunteer-rag-experimental-stand/
 | `rag_system/query_rewriter.py` | Переписывание запроса по причине из анализа | `rewrite(query, reason, context)` |
 | `rag_system/retriever.py` | Поиск по сторам и нормализация документов | `Retriever.search(...)`, `QdrantRetriever.search(...)`, `MockStore.search(...)`, `EventStoreRetriever.search_by_id(...)` |
 | `rag_system/response_generator.py` | Генерация JSON-ответа LLM + fallback | `generate(query, retrieved_docs, target_entities, action_types)`, `_parse_response`, `_fallback_response` |
-| `rag_system/pipeline.py` | Оркестрация всего RAG-конвейера | `RagPipeline.run(query, history, top_k)` |
-| `server.py` | HTTP API, синглтоны, lifespan, статика, seed/import | эндпоинты `/api/*`, `_vectorize_event`, `lifespan` |
-| `static/index.html` | Веб-интерфейс: события, поиск, импорт, чат | `api()`, `loadEvents()`, `switchTab()`, `sendMessage()`, `renderTagInputs()` |
+| `rag_system/base.py` | Общий контракт механизмов RAG | `BaseRagPipeline.run(query, history, top_k, usage)` |
+| `rag_system/registry.py` | Список и описания доступных RAG-механизмов | `RAG_TYPE_INFO`, `RAG_TYPE_IDS` |
+| `rag_system/pipeline.py` | Оркестрация модульного RAG-конвейера | `RagPipeline.run(query, history, top_k, usage)` |
+| `rag_system/naive_pipeline.py` | Наивный RAG: эмбеддинг запроса → поиск → LLM | `NaiveRagPipeline.run(query, history, top_k, usage)` |
+| `benchmark/models.py` | Схема кейса бенчмарка, шаблон, парсинг загрузки | `BenchmarkCase`, `BENCHMARK_TEMPLATE`, `parse_benchmark_cases` |
+| `benchmark/metrics.py` | Извлечение предсказанных ID, разметка релевантности, микро-метрики | `extract_event_ids`, `build_row`, `compute_metrics` |
+| `benchmark/runner.py` | Загрузка датасета, фоновый прогон, прогресс, результаты | `BenchmarkRunner.load/start/run_sync/run_snapshot` |
+| `server.py` | HTTP API, синглтоны, lifespan, статика, seed/import, выбор RAG, лаборатория | эндпоинты `/api/*`, `rag_pipelines`, `benchmark_runner`, `_vectorize_event`, `lifespan` |
+| `static/index.html` | Веб-интерфейс: события, поиск, импорт, чат, лаборатория | `api()`, `loadEvents()`, `switchTab()`, `sendMessage()`, `renderTagInputs()`, `renderBenchmarkRun()` |
 
 ### Граф зависимостей модулей
 
@@ -177,6 +196,7 @@ flowchart BT
     chat_store["chat_store"]
     intent_classifier["intent_classifier"]
     rag_system["rag_system"]
+    benchmark["benchmark"]
     server["server.py"]
     static["static/index.html"]
 
@@ -184,11 +204,14 @@ flowchart BT
     chat_store --> shared
     intent_classifier --> shared
     rag_system --> shared
+    benchmark --> shared
     rag_system --> intent_classifier
     rag_system --> event_store
+    benchmark --> rag_system
     server --> event_store
     server --> chat_store
     server --> rag_system
+    server --> benchmark
     static -. "HTTP API" .-> server
 ```
 
@@ -305,14 +328,18 @@ sequenceDiagram
    `event → events`, `article → articles`, `project → projects`; для `user_profile` стора нет.
 3. Причина переписывания по приоритету:
    - `constraints.has_implicit_preferences` → `implicit_preferences`;
-   - иначе `action_types == ["recommend"] and constraints.has_exclusions` → `recommend_with_exclusions`;
+   - иначе `constraints.has_exclusions` → `recommend_with_exclusions`;
    - иначе `context_dependencies.requires_dialogue_history` → `dialogue_history_required`.
 
 **Шаг 3. Переписывание запроса — `QueryRewriter.rewrite`**
 
 - Вызывается только при `analysis.needs_query_rewrite`.
-- `context` — отформатированная история диалога (или `None`).
-- Промпт: system `SYSTEM_PROMPT` + user `reason / original_query / context`; `temperature=0.0`, `max_tokens=500`.
+- `context` — отформатированная история диалога (или `None`); `profile` — профиль пользователя
+  (`{"interests": ["Экологическое", "Социальное"], "about": "…"}`, метки интересов формирует `UserProfile.to_prompt_dict`).
+- Промпт: system `SYSTEM_PROMPT` + user `reason / original_query / context / user_profile`
+  (`_format_profile` добавляет строки `- интересы: …` и `- о себе: …`); `temperature=0.0`, `max_tokens=500`.
+- System-промпт для `recommend_with_exclusions` требует: явно добавить исключения, использовать интересы и «о себе»
+  для формулировки запроса, а если исключаемая тема упоминается в профиле/«о себе» — удалить её оттуда и не учитывать.
 - Клиент недоступен → возвращается исходный `query`; ошибка LLM → логируется и возвращается исходный `query`.
 - Пустой ответ LLM → `rewritten.strip() or query`.
 
@@ -360,6 +387,7 @@ sequenceDiagram
 
 ```json
 {
+  "rag_type": "modular",
   "intent": { "is_in_scope": true, "target_entities": ["event"], "action_types": ["recommend"], "constraints": {}, "context_dependencies": {} },
   "analysis": {
     "needs_query_rewrite": false,
@@ -371,7 +399,15 @@ sequenceDiagram
   "search_results": [
     { "store": "events", "count": 3, "documents": [ { "event_id": "…", "title": "…", "score": 0.91, "store": "events" } ] }
   ],
-  "response": { "text": "…", "events": ["event_id"], "intent_detected": true }
+  "response": { "text": "…", "events": ["event_id"], "intent_detected": true },
+  "token_usage": {
+    "prompt_tokens": 1200,
+    "completion_tokens": 150,
+    "embedding_tokens": 42,
+    "total_tokens": 1392,
+    "llm_calls": 2,
+    "embedding_calls": 1
+  }
 }
 ```
 
@@ -438,7 +474,8 @@ flowchart TD
     Start(["Startup lifespan"]) --> Init["vector_db.init_collection()"]
     Init --> HasEvents{"В EventStore есть события?"}
     HasEvents -- "нет" --> LogEmpty["log: no events to sync"]
-    HasEvents -- "да" --> Loop["Для каждого события: _vectorize_event"]
+    HasEvents -- "да" --> Existing["vector_db.existing_ids(ids)<br/>проверка точек в Qdrant"]
+    Existing --> Loop["Для событий без точки: _vectorize_event"]
     Loop --> Upsert["embed(text) -> vector_db.upsert(id, vector, payload)"]
     LogEmpty --> Ready(["Приложение готово"])
     Upsert --> Ready
@@ -463,16 +500,21 @@ flowchart TD
 - **Delete** удаляет из JSON и затем из Qdrant; при ошибке Qdrant `delete` логирует исключение и возвращает `False`,
   HTTP-ответ при этом остаётся 200 (событие уже удалено из JSON).
 - **Embedding failure**: событие сохраняется в JSON, вектор не обновляется (warning в лог).
-- На старте синхронизируются все события из `EventStore`; счётчик успешных логируется `Startup sync complete: X/Y events vectorized`.
+- На старте `_sync_events_to_vector_db()` запрашивает `vector_db.existing_ids(ids)` (Qdrant `retrieve` по id)
+  и векторизует только события, для которых точки ещё нет; уже проиндексированные пропускаются.
+  Счётчики логируются: `Startup sync complete: X/Y events vectorized (Z already indexed)`,
+  при отсутствии недостающих — `Startup sync: all N events already indexed, nothing to do.`
 
 ## 7. Хранилища
 
 ### 7.1 JSON-персистентность (`shared.JsonFileStore`)
 
-Оба доменных стора наследуют `JsonFileStore[T]`:
+Доменные сторы:
 
-- `EventStore` (`model = Event`, `entity_name = "events"`) → `DATA_DIR/events_data.json`;
-- `ChatStore` (`model = ChatSession`, `entity_name = "chat sessions"`) → `DATA_DIR/chats_data.json`.
+- `EventStore` (`model = Event`, `entity_name = "events"`) → `DATA_DIR/events_data.json` (`JsonFileStore[Event]`);
+- `ChatStore` (`model = ChatSession`, `entity_name = "chat sessions"`) → `DATA_DIR/chats_data.json` (`JsonFileStore[ChatSession]`);
+- `ProfileStore` (единичный объект, не список) → `DATA_DIR/profile_data.json`:
+  `get() -> UserProfile`, `update(profile) -> UserProfile`, `prompt_profile() -> {"interests": [метки], "about": str}`.
 
 Поведение базового класса:
 
@@ -495,8 +537,9 @@ flowchart TD
 
 | Модель | Поля |
 |---|---|
-| `ChatMessage` | `role: str` (`"user"` / `"assistant"`), `content: str`, `timestamp: datetime` |
+| `ChatMessage` | `role: str` (`"user"` / `"assistant"`), `content: str`, `timestamp: datetime`, `usage: Optional[dict]`, `event_ids: List[str]` (id мероприятий из `response.events`) |
 | `ChatSession` | `id: str` (UUID4), `title: str` (1..200, default «Новый чат»), `messages: List[ChatMessage]`, `created_at`, `updated_at` |
+| `UserProfile` | `interests: List[str]` (коды из `VALID_TAGS`, без дублей), `about: str` (0..4000, trim) |
 
 `to_dict`/`from_dict` используют `model_dump(mode="json")` / `model_validate` (даты сериализуются в ISO-строки).
 
@@ -563,15 +606,28 @@ flowchart TD
 | `POST` | `/api/seed` | Заполнить демо-событиями, если стор пуст | `201` `{"message", "count"}` или `{"message": "...skipping seed."}` | — |
 | `GET` | `/api/template` | Скачать JSON-шаблон импорта | `200` JSON-массив (3 примера, `participation_count: 0`) | — |
 | `POST` | `/api/import` | Пакетный импорт событий из JSON-файла (multipart `file`) | `200` `{"created", "skipped", "errors", "error_details"}` | `422` невалидный JSON / не массив / ошибка чтения |
+| `GET` | `/api/profile` | Текущий профиль пользователя | `200` `{"interests": [...], "about": str}` | — |
+| `PUT` | `/api/profile` | Обновить профиль (интересы + «о себе») | `200` профиль | `422` невалидные интересы/длина |
+| `GET` | `/api/rag-types` | Список доступных RAG-механизмов | `200` `[{"id", "title", "description"}]` | — |
+| `GET` | `/api/benchmark/template` | Скачать JSON-шаблон бенчмарка | `200` массив `{"query", "expected_event_ids"}` | — |
+| `POST` | `/api/benchmark` | Загрузить бенчмарк (multipart `file`) | `200` `{"loaded", "name", "total", "cases"}` | `422` невалидный JSON / строки |
+| `GET` | `/api/benchmark` | Текущий загруженный бенчмарк | `200` `{"loaded", "name", "total", "cases"}` | — |
+| `GET` | `/api/benchmark/run` | Статус, прогресс, метрики и результаты прогона | `200` snapshot прогона | — |
+| `POST` | `/api/benchmark/run` | Запустить фоновый прогон (`{"rag_type": "naive"|"modular"}`) | `200` snapshot (status `running`) | `422` нет бенчмарка / неизвестный `rag_type`, `409` прогон уже идёт |
 | `POST` | `/api/chats` | Создать чат-сессию | `201` `{"id", "title"}` | — |
 | `GET` | `/api/chats` | Список чатов | `200` `[{"id", "title", "message_count", "updated_at"}]` | — |
 | `GET` | `/api/chats/{session_id}` | Чат со всеми сообщениями | `200` `ChatMessageResponse` | `404` "Chat session not found" |
-| `POST` | `/api/chats/{session_id}/message` | Отправить сообщение → RAG-ответ | `200` `ChatMessageResponse` | `404`, ошибки пайплайна → fallback-ответ в 200 |
+| `POST` | `/api/chats/{session_id}/message` | Отправить сообщение → RAG-ответ выбранного механизма | `200` `ChatMessageResponse` | `404`, `422` неизвестный `rag_type`; ошибки пайплайна → fallback-ответ в 200 |
 | `DELETE` | `/api/chats/{session_id}` | Удалить чат | `200` `{"message": "Chat deleted"}` | `404` |
 
-`ChatMessageResponse`: `{"session_id": str, "title": str, "messages": [{"role", "content", "timestamp"}]}`.
-`ChatMessageRequest`: `{"session_id": Optional[str], "content": str}` (`session_id` из body не используется,
-идентификатор берётся из path).
+`ChatMessageResponse`: `{"session_id": str, "title": str, "messages": [{"role", "content", "timestamp", "usage", "event_ids", "events"}]}`;
+`usage` заполняется для assistant-сообщений (токены запроса), у user-сообщений — `null`.
+`event_ids` — id, которые финальная генерация оставила как релевантные (`response.events`);
+`events` — мини-карточки мероприятий (`id, title, description, date_time, location, hours, participation_limit,
+participation_count, tags, deleted`), собираются из `EventStore` при сериализации (если событие удалено —
+карточка-заглушка с `deleted: true`).
+`ChatMessageRequest`: `{"session_id": Optional[str], "content": str, "rag_type": "modular"}` (`session_id` из body
+не используется, идентификатор берётся из path; `rag_type` по умолчанию `"modular"`).
 
 ### 9.2 Детали ключевых эндпоинтов
 
@@ -622,13 +678,18 @@ flowchart TD
 
 **Чат (`POST /api/chats/{session_id}/message`)**
 
-1. Проверка сессии → `404`, если нет.
+1. Проверка сессии → `404`, если нет; выбор пайплайна `pipeline = rag_pipelines[body.rag_type]`,
+   неизвестный `rag_type` → `422`.
 2. `history = [(m.role, m.content) for m in session.messages]` (история **до** нового сообщения).
 3. `chat_store.add_message(session_id, "user", content)` (авто-заголовок при первом сообщении).
-4. `rag_pipeline.run(query=content, history=history, top_k=5)`.
-5. `ai_text = result["response"]["text"]`; любое исключение → лог + текст
-   `«Получил ваш вопрос: «{content[:100]}»\n\n(Ошибка при обработке — проверьте логи)»`.
-6. `chat_store.add_message(session_id, "assistant", ai_text)` и ответ `ChatMessageResponse`.
+4. `tracker = TokenUsage()`; `profile = profile_store.prompt_profile()`;
+   `result = pipeline.run(query=content, history=history, top_k=5, usage=tracker, profile=profile)`.
+5. `ai_text = response["text"]`; `event_ids` — список строк из `response["events"]` (релевантные id финальной генерации);
+   любое исключение → лог + текст `«Получил ваш вопрос: «{content[:100]}»\n\n(Ошибка при обработке — проверьте логи)»`.
+6. `usage_payload = result.get("token_usage") or tracker.to_dict()` (при ошибке — `tracker.to_dict()`).
+7. `chat_store.add_message(session_id, "assistant", ai_text, usage=usage_payload, event_ids=event_ids)`;
+   `_chat_response` сериализует сообщения через `_chat_message_dict`, добавляя карточки `events` из `EventStore`.
+   Ответ `ChatMessageResponse`.
 
 ### 9.3 Жизненный цикл приложения (`lifespan`)
 
@@ -636,20 +697,23 @@ flowchart TD
 flowchart LR
     Import["Импорт server.py<br/>mkdir DATA_DIR, синглтоны,<br/>RagPipeline, статика"] --> Startup["lifespan startup"]
     Startup --> InitQ["vector_db.init_collection()"]
-    InitQ --> Sync["Для каждого события<br/>_vectorize_event(event)"]
+    InitQ --> Sync["_sync_events_to_vector_db():<br/>векторизация только отсутствующих точек"]
     Sync --> Serve["Обработка HTTP-запросов"]
     Serve --> Shutdown["lifespan shutdown:<br/>yield завершён"]
 ```
 
 Синглтоны модуля: `data_dir`, `store` (EventStore), `vector_db` (QdrantVectorStore), `embedding_client`,
-`chat_store`, `rag_pipeline`. Все запросы разделяют эти экземпляры.
+`chat_store`, `profile_store` (`ProfileStore`), `rag_pipelines` (словарь
+`{"modular": RagPipeline, "naive": NaiveRagPipeline}`), `rag_pipeline` (алиас на `modular`),
+`benchmark_runner` (`BenchmarkRunner(rag_pipelines, profile_provider=profile_store.prompt_profile)`).
+Все запросы разделяют эти экземпляры.
 
 ## 10. Веб-интерфейс (`static/index.html`)
 
 Один HTML-файл без сборки: CSS и JS инлайн, раздаётся через `GET /`.
 
-- **Вкладки**: «Мероприятия» и «ИИ-чат» (`data-tab` на кнопках, `switchTab()` переключает `.tab-btn`/`.tab-content`;
-  при открытии чата вызывает `loadChatSessions()`).
+- **Вкладки**: «Мероприятия», «ИИ-чат», «Лаборатория» (`data-tab` на кнопках, `switchTab()` переключает
+  `.tab-btn`/`.tab-content`; при открытии чата вызывает `loadChatSessions()`, лаборатории — `loadLabState()`).
 - **Теги**: единый массив `TAGS` (`value`, `label`, `short`) → `renderTagInputs()` заполняет `<select id="c_tag">`
   и чекбоксы `#m_tags`; `TAG_LABELS` строится из `TAGS` для бейджей в таблице/поиске.
 - **HTTP-хелпер**: `api(method, path, body)` → `fetch(API + path)` (JSON-тело только если `body !== undefined`),
@@ -665,8 +729,19 @@ flowchart LR
   - `downloadTemplate` — ссылка на `/api/template`; `doImport` — `FormData` → `POST /api/import`,
     вывод `created/skipped/errors` и первых ошибок.
 - **Чат**: список сессий, создание, открытие (`openChat`), отправка с оптимистичным добавлением сообщения
-  пользователя и откатом при ошибке (`sendMessage`), удаление (`deleteChat`). Рендер сообщений —
-  `chatMessageInner`/`createChatMessageEl` (контент экранируется `esc()`).
+  пользователя и откатом при ошибке (`sendMessage`), удаление (`deleteChat`). Селектор `#chatRagType`
+  (заполняется из `/api/rag-types`, default `modular`) передаётся в `POST .../message` как `rag_type`.
+  Рендер сообщений — `chatMessageInner`/`createChatMessageEl` (контент экранируется `esc()`, для assistant
+  выводится строка токенов `fmtUsage(m.usage)` и мини-карточки мероприятий `eventCardHtml` из `m.events`).
+- **Профиль**: вкладка «Профиль» (`#profileInterests` — чекбоксы из `TAGS`, `#profileAbout` — «о себе»);
+  `loadProfile()` → `GET /api/profile`, `saveProfile()` → `PUT /api/profile`; профиль используется
+  модульным RAG при переписывании запросов (включая исключения тем).
+- **Лаборатория**: карточка «Бенчмарк» — скачивание шаблона (`/api/benchmark/template`), загрузка файла
+  (`uploadBenchmark` → `POST /api/benchmark`), информация о загруженном датасете; карточка «Прогон» —
+  селектор `#benchRagType`, запуск (`runBenchmark` → `POST /api/benchmark/run`), прогресс-бар и метрики
+  (`renderBenchmarkRun`, polling `GET /api/benchmark/run` каждые 600 мс через `startBenchPolling`).
+  Таблица результатов (`renderBenchmarkResults`) с раскрывающимися деталями по клику (`toggleBenchRow`):
+  ожидаемые/предсказанные/релевантные/нерелевантные ID, токены по строке, ошибка и полный ответ RAG.
 - **Уведомления**: `toast(msg, ok)` — плашка `#status` на 3 секунды.
 
 ## 11. Конфигурация и развёртывание
@@ -702,8 +777,8 @@ flowchart LR
 ```
 
 - `Dockerfile`: `python:3.12-slim`, `WORKDIR /app`, установка `requirements.txt`, копирование
-  `intent_classifier/`, `event_store/`, `chat_store/`, `rag_system/`, `shared/`, `static/`, `server.py`,
-  создание `/app/data`, `CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]`.
+  `intent_classifier/`, `event_store/`, `chat_store/`, `profile_store/`, `rag_system/`, `benchmark/`, `shared/`,
+  `static/`, `server.py`, создание `/app/data`, `CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]`.
 - `docker-compose.yml`:
   - `qdrant`: `qdrant/qdrant:latest`, порт `6333:6333`, volume `qdrant_data:/qdrant/storage`, `restart: unless-stopped`;
   - `volunteer-rag`: `build: .`, порт `8000:8000`, env `CLOUD_API_KEY=${CLOUD_API_KEY}`,
@@ -731,6 +806,9 @@ uvicorn server:app --reload --port 8000
 - graceful-деградация embeddings и Qdrant при отсутствии ключа/пакета;
 - валидация входных данных Pydantic (включая частичные обновления);
 - перехват исключений LLM в rewrite/generator и исключений RAG-пайплайна в чате;
+- выбор RAG-механизма (naive/modular) в чате и лаборатории;
+- сквозной учёт токенов запроса (LLM + embeddings) в чате и бенчмарке;
+- фоновый прогон бенчмарка с прогрессом и per-row результатами;
 - best-effort удаление точки в Qdrant (ошибка логируется, не ломает HTTP-ответ);
 - ошибки загрузки JSON-файлов не роняют приложение (стор стартует пустым);
 - per-row ошибки и дедупликация в пакетном импорте.
@@ -749,7 +827,15 @@ uvicorn server:app --reload --port 8000
 - `ResponseGenerator` возвращает plain-dict; схема `RagResponse` не валидирует ответ жестко;
 - история чата передаётся в LLM целиком без ограничения длины/окна;
 - `participant_count` не изменяется через API (только поле события/импорта);
-- промпты и названия моделей заданы константами в коде, не вынесены в конфиг.
+- промпты и названия моделей заданы константами в коде, не вынесены в конфиг;
+- загруженный бенчмарк и состояние/результаты прогона хранятся в памяти процесса `BenchmarkRunner`
+  (не персистятся в JSON и не разделяются между воркерами; после перезапуска бенчмарк нужно загрузить снова);
+- прогон бенчмарка выполняется daemon-потоком: при остановке процесса незавершённый прогон теряется;
+- оценка извлекает ID из `response["events"]` и UUID-паттернов в тексте: не-UUID ожидаемые ID матчатся
+  только через поле `events`; микро-точность считается по предсказанным ID (`relevant / predicted`),
+  пустые предсказания дают `0.0`;
+- учёт токенов опирается на `usage` из ответов OpenAI-совместимого API; если провайдер не вернул `usage`,
+  токены считаются нулевыми (число вызовов LLM при этом фиксируется).
 
 ## 13. Тесты
 
@@ -758,9 +844,11 @@ uvicorn server:app --reload --port 8000
 | `tests/test_intent.py` | Модель `CompositeUserIntent`: defaults, сериализация, валидация enum |
 | `tests/test_classifier.py` | `GigaChatIntentClassifier`: init/mock mode, batch, парсинг markdown-ответов |
 | `tests/test_shared.py` | `strip_code_fences`, `format_dialogue_history`, `build_cloud_client`, `chat_completion` |
-| `tests/test_event_store.py` | `Event` round-trip без мутации, валидация тегов, `vector_payload`, `EventStore` и `ChatStore` с персистентностью |
-| `tests/test_rag_pipeline.py` | `analyze_intent` (OOS, targets, rewrite), `Retriever`/`QdrantRetriever`, `ResponseGenerator` (парсинг, fallback) |
-| `tests/test_server_api.py` | Смоук FastAPI с фейковым Qdrant и без ключа: CRUD, поиск, 422, шаблон/импорт/seed, чат |
+| `tests/test_event_store.py` | `Event` round-trip без мутации, валидация тегов, `vector_payload`, `EventStore`/`ChatStore` с персистентностью, `QdrantVectorStore.existing_ids` |
+| `tests/test_profile_store.py` | `UserProfile` (валидация интересов, `to_prompt_dict`), `ProfileStore` с персистентностью |
+| `tests/test_rag_pipeline.py` | `analyze_intent` (OOS, targets, rewrite/exclusions), `Retriever`/`QdrantRetriever`, `ResponseGenerator`, `NaiveRagPipeline`, промпт `QueryRewriter` с профилем и исключениями |
+| `tests/test_benchmark.py` | `BenchmarkCase`/парсинг, `extract_event_ids`, `build_row`, `compute_metrics` (микро-точность, токены), `BenchmarkRunner` (успех/ошибки/guard'ы, передача профиля) |
+| `tests/test_server_api.py` | Смоук FastAPI с фейковым Qdrant и без ключа: CRUD, поиск, 422, шаблон/импорт/seed, чат, выбор `rag_type`, профиль, карточки мероприятий, инкрементальный startup sync, шаблон/загрузка/прогон бенчмарка |
 
 Запуск: `python -m pytest -q` (тесты не требуют сети, Qdrant и API-ключа).
 
@@ -778,6 +866,134 @@ uvicorn server:app --reload --port 8000
   `SYSTEM_PROMPT` (`rag_system/query_rewriter.py`, `rag_system/response_generator.py`).
 - **Новый формат хранения**: заменить `JsonFileStore` на реализацию с тем же контрактом
   (`get_by_id`, `get_all`, `count`, `_load`, `_save`) или адаптировать `EventStore`/`ChatStore`.
+
+## 15. Выбор RAG-механизма и лаборатория бенчмарков
+
+### 15.1 Выбор механизма RAG
+
+```mermaid
+flowchart LR
+    Registry["rag_system/registry.py<br/>RAG_TYPE_INFO"] --> API["GET /api/rag-types"]
+    API --> ChatSelect["UI: #chatRagType"]
+    API --> BenchSelect["UI: #benchRagType"]
+
+    ChatSelect -->|"rag_type в POST .../message"| Server["server.py"]
+    BenchSelect -->|"rag_type в POST /api/benchmark/run"| Runner["BenchmarkRunner"]
+
+    Server --> Pipelines{{"rag_pipelines"}}
+    Runner --> Pipelines
+    Pipelines --> Modular["RagPipeline<br/>rag_type='modular'<br/>intent → analyze → rewrite → search → LLM"]
+    Pipelines --> Naive["NaiveRagPipeline<br/>rag_type='naive'<br/>query → embedding → search → LLM"]
+
+    Modular -.-> Base["BaseRagPipeline"]
+    Naive -.-> Base
+```
+
+- Общий контракт — `rag_system/base.py::BaseRagPipeline.run(query, history=None, top_k=5, usage=None)`.
+- `RagPipeline` (`rag_type="modular"`) — существующий модульный пайплайн (раздел 5).
+- `NaiveRagPipeline` (`rag_type="naive"`): без классификатора и rewriter; `embedding_client.embed(query, usage)`
+  → `Retriever.search(..., targets=["events"])` → `ResponseGenerator.generate(query, docs, [], [], usage)`.
+  Результат имеет общую форму: `{rag_type, rewritten_query, search_results, response, token_usage}`
+  (у модульного дополнительно `intent`, `analysis`).
+- В `server.py` создаётся один раз словарь `rag_pipelines = {"modular": ..., "naive": ...}` (общие
+  `embedding_client`, `vector_store`), список метаданных отдаётся `GET /api/rag-types`, выбор делается
+  параметром `rag_type` в сообщении чата или в запуске бенчмарка. Неизвестный `rag_type` → `422`.
+
+### 15.2 Бенчмарк: датасет, прогон и метрики
+
+Формат датасета (JSON-массив; шаблон отдаёт `GET /api/benchmark/template`):
+
+```json
+[
+  {
+    "query": "Порекомендуй мне мероприятие для юристов",
+    "expected_event_ids": ["<event_id>", "<event_id>"]
+  },
+  {
+    "query": "Порекомендуй мне что-нибудь кроме темы с пожилыми",
+    "expected_event_ids": ["<event_id>"]
+  }
+]
+```
+
+Валидация загрузки (`POST /api/benchmark`): `BenchmarkCase` — `query` (непустая строка после trim),
+`expected_event_ids` (список строк, пустые/дубликаты удаляются). При ошибках строк возвращается `422`
+с `detail = {"message": "Invalid benchmark rows", "errors": [{"row": i+1, "error": ...}]}`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle
+    idle --> running: POST /api/benchmark/run
+    running --> completed: все кейсы обработаны
+    running --> failed: непредвиденная ошибка
+    completed --> running: новый запуск
+    failed --> running: новый запуск
+    completed --> idle: POST /api/benchmark (новая загрузка)
+    failed --> idle: POST /api/benchmark
+```
+
+- `BenchmarkRunner` хранит `cases`, `name` и состояние прогона
+  (`status`, `rag_type`, `total`, `completed`, `progress`, `started_at`, `finished_at`, `error`,
+  `metrics`, `results`). Доступ к состоянию — под `RLock`.
+- `start(rag_type)` проверяет: известный `rag_type` (иначе `BenchmarkError`), загруженный датасет
+  (`BenchmarkNotLoadedError` → `422`), отсутствие активного прогона (`BenchmarkAlreadyRunningError` → `409`),
+  затем запускает daemon-поток и сразу возвращает snapshot.
+- Для каждого кейса: `tracker = TokenUsage()`, `pipeline.run(query=case.query, history=None, top_k=5, usage=tracker)`.
+  Исключение кейса не останавливает прогон: строка получает `error`, `response={"text": "ERROR: ...", "events": []}`,
+  накопленные токены сохраняются. По завершении всех кейсов вычисляется `metrics`.
+- `GET /api/benchmark/run` возвращает snapshot: во время прогона — частичные `results` и `progress`,
+  после — `metrics` и полный список строк.
+- Перед началом прогона `BenchmarkRunner` один раз получает профиль через `profile_provider`
+  (`profile_store.prompt_profile` в `server.py`) и передаёт его в `pipeline.run(..., profile=profile)`.
+- Пример заполненного бенчмарка — `benchmark_example.json` в корне репозитория (кейсы по предоставленному
+  набору мероприятий: юристы, исключение темы с пожилыми, животные, река, донорство в офисе, программирование
+  для детей, помощь пожилым, эко без уборки, финансовая грамотность, карьера для школьников, исключение
+  юридической темы).
+
+Строка результата (`benchmark/metrics.py::build_row`):
+
+| Поле | Описание |
+|---|---|
+| `index` | 1-based номер кейса |
+| `query` | Запрос кейса |
+| `expected_event_ids` | Валидный набор из бенчмарка |
+| `predicted_event_ids` | ID, извлечённые из ответа RAG (`response.events` + UUID в `response.text`), без дублей |
+| `relevant_event_ids` | Предсказанные ID, входящие в `expected_event_ids` |
+| `irrelevant_event_ids` | Предсказанные ID, не входящие в `expected_event_ids` |
+| `answer` | `response.text` |
+| `tokens` | `{prompt_tokens, completion_tokens, embedding_tokens, total_tokens, llm_calls, embedding_calls}` |
+| `error` | Текст ошибки пайплайна или `null` |
+
+Агрегированные метрики (`compute_metrics`):
+
+- `micro_precision` = `total_relevant_ids / total_predicted_ids` (0.0, если предсказаний нет);
+- `total_relevant_ids`, `total_irrelevant_ids`, `total_predicted_ids` — суммы по строкам;
+- `total_tokens` = сумма `tokens.total_tokens` по всем строкам (LLM prompt + completion + embeddings);
+- `avg_tokens_per_query` = `total_tokens / queries_total` (на один пользовательский запрос, а не на вызов LLM);
+- дополнительно: `total_prompt_tokens`, `total_completion_tokens`, `total_embedding_tokens`,
+  `total_llm_calls`, `avg_llm_calls_per_query`, `total_embedding_calls`,
+  `queries_total`, `queries_completed`, `queries_with_errors`.
+
+### 15.3 Учёт токенов запроса
+
+`shared/llm_client.py::TokenUsage` — per-request трекер (создаётся на каждый запрос/кейс, поэтому вызовы
+разных запросов не смешиваются):
+
+| Поле | Источник |
+|---|---|
+| `prompt_tokens`, `completion_tokens`, `total_tokens` | `usage` ответа `chat.completions.create` |
+| `embedding_tokens` | `usage.total_tokens` (или `prompt_tokens`) ответа `embeddings.create` |
+| `llm_calls` | число вызовов `chat_completion` (инкремент перед запросом) |
+| `embedding_calls` | число вызовов `EmbeddingClient.embed` с переданным трекером |
+
+Трекер прокидывается: `RagPipeline.run(usage)`/`NaiveRagPipeline.run(usage)` →
+`classifier.classify(..., usage)`, `QueryRewriter.rewrite(..., usage)`, `embedding_client.embed(..., usage)`,
+`ResponseGenerator.generate(..., usage)`; все они передают его в `chat_completion(..., usage=...)`.
+Итог возвращается в `result["token_usage"]` (метод `TokenUsage.to_dict()`), сохраняется в
+`ChatMessage.usage` для assistant-сообщений и в `row.tokens` бенчмарка. Учитываются все обращения к LLM
+внутри одного пользовательского запроса (у модульного RAG — классификация, rewrite при необходимости,
+генерация; у наивного — генерация) плюс embeddings.
+
 
 
 

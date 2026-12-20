@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import logging
-from typing import Optional
+from typing import List, Optional
 
 from shared.json_store import JsonFileStore
 
@@ -28,11 +28,24 @@ class ChatStore(JsonFileStore[ChatSession]):
     def get_session(self, session_id: str) -> Optional[ChatSession]:
         return self.get_by_id(session_id)
 
-    def add_message(self, session_id: str, role: str, content: str) -> Optional[ChatSession]:
+    def add_message(
+        self,
+        session_id: str,
+        role: str,
+        content: str,
+        usage: Optional[dict] = None,
+        event_ids: Optional[List[str]] = None,
+    ) -> Optional[ChatSession]:
         session = self.get_by_id(session_id)
         if session is None:
             return None
-        session.messages.append(ChatMessage(role=role, content=content))
+        message = ChatMessage(
+            role=role,
+            content=content,
+            usage=usage,
+            event_ids=list(dict.fromkeys(event_ids or [])),
+        )
+        session.messages.append(message)
         session.updated_at = datetime.now()
         # Auto-title from first user message
         if role == "user" and session.title == DEFAULT_CHAT_TITLE and len(session.messages) == 1:

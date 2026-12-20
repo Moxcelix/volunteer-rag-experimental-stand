@@ -60,7 +60,7 @@ def analyze_intent(intent: CompositeUserIntent) -> IntentAnalysis:
     if intent.constraints.has_implicit_preferences:
         analysis.needs_query_rewrite = True
         analysis.rewrite_reason = "implicit_preferences"
-    elif intent.action_types == ["recommend"] and intent.constraints.has_exclusions:
+    elif intent.constraints.has_exclusions:
         analysis.needs_query_rewrite = True
         analysis.rewrite_reason = "recommend_with_exclusions"
     elif intent.context_dependencies.requires_dialogue_history:

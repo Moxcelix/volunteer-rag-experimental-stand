@@ -24,7 +24,9 @@ include = [
     "intent_classifier*",
     "event_store*",
     "chat_store*",
+    "profile_store*",
     "rag_system*",
+    "benchmark*",
     "shared*",
 ]
 

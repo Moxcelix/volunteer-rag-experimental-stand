@@ -6,10 +6,11 @@ Handles intent classification for single and multi-turn dialogues.
 from __future__ import annotations
 
 import logging
-from typing import Sequence
+from typing import Optional, Sequence
 
 from shared.llm_client import (
     DEFAULT_CHAT_MODEL,
+    TokenUsage,
     build_cloud_client,
     chat_completion,
 )
@@ -92,6 +93,7 @@ class GigaChatIntentClassifier:
         self,
         query: str,
         history: Sequence[tuple[str, str]] | None = None,
+        usage: Optional[TokenUsage] = None,
     ) -> IntentClassificationResult:
         """
         Classify user intent for a single query (optionally with history).
@@ -99,6 +101,7 @@ class GigaChatIntentClassifier:
         Args:
             query: Current user message.
             history: Optional list of (role, content) tuples for dialogue context.
+            usage: Optional token usage accumulator.
 
         Returns:
             IntentClassificationResult with parsed intent.
@@ -126,6 +129,7 @@ class GigaChatIntentClassifier:
                 user_prompt=user_message,
                 temperature=self.temperature,
                 max_tokens=2500,
+                usage=usage,
             )
         except Exception:
             logger.exception("Intent classification failed")
@@ -142,6 +146,7 @@ class GigaChatIntentClassifier:
         self,
         queries: Sequence[str],
         histories: Sequence[Sequence[tuple[str, str]] | None] | None = None,
+        usage: Optional[TokenUsage] = None,
     ) -> list[IntentClassificationResult]:
         """
         Batch classify multiple queries sequentially.
@@ -149,6 +154,7 @@ class GigaChatIntentClassifier:
         Args:
             queries: List of user queries.
             histories: Optional list of histories matching each query.
+            usage: Optional token usage accumulator.
 
         Returns:
             List of IntentClassificationResult.
@@ -158,6 +164,6 @@ class GigaChatIntentClassifier:
 
         results = []
         for query, history in zip(queries, histories):
-            result = self.classify(query, history)
+            result = self.classify(query, history, usage=usage)
             results.append(result)
         return results

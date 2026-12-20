@@ -7,6 +7,7 @@ from typing import List, Optional
 
 from shared.llm_client import (
     DEFAULT_EMBEDDING_MODEL,
+    TokenUsage,
     build_cloud_client,
 )
 
@@ -29,7 +30,7 @@ class EmbeddingClient:
         """True when the embedding API client is configured."""
         return self._client is not None
 
-    def embed(self, text: str) -> Optional[List[float]]:
+    def embed(self, text: str, usage: Optional[TokenUsage] = None) -> Optional[List[float]]:
         """
         Get embedding vector for a text string.
         Returns None if client is not available.
@@ -38,11 +39,15 @@ class EmbeddingClient:
             logger.warning("Embedding client not initialized, skipping: %s", text[:80])
             return None
 
+        if usage is not None:
+            usage.embedding_calls += 1
         try:
             response = self._client.embeddings.create(
                 model=self.model,
                 input=text,
             )
+            if usage is not None:
+                usage.add_embedding_response(response)
             vector = response.data[0].embedding
             logger.info("Embedded text (dim=%d)", len(vector))
             return vector
@@ -50,6 +55,10 @@ class EmbeddingClient:
             logger.exception("Embedding failed for: %s", text[:100])
             return None
 
-    def embed_batch(self, texts: List[str]) -> List[Optional[List[float]]]:
+    def embed_batch(
+        self,
+        texts: List[str],
+        usage: Optional[TokenUsage] = None,
+    ) -> List[Optional[List[float]]]:
         """Embed multiple texts sequentially."""
-        return [self.embed(t) for t in texts]
+        return [self.embed(t, usage=usage) for t in texts]

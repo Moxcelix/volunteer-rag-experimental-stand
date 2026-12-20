@@ -1,6 +1,6 @@
 """Tests for the shared helpers (text utils, LLM client, JSON store)."""
 
-from shared.llm_client import build_cloud_client, chat_completion
+from shared.llm_client import TokenUsage, build_cloud_client, chat_completion
 from shared.text_utils import format_dialogue_history, strip_code_fences
 
 
@@ -80,3 +80,51 @@ def test_chat_completion_returns_empty_string_without_choices():
                     return type("Resp", (), {"choices": []})()
 
     assert chat_completion(EmptyClient(), system_prompt="s", user_prompt="u") == ""
+
+
+def test_chat_completion_collects_token_usage():
+    class Usage:
+        prompt_tokens = 10
+        completion_tokens = 5
+        total_tokens = 15
+
+    class Response:
+        choices = [_FakeChoice()]
+        usage = Usage()
+
+    class Completions:
+        @staticmethod
+        def create(**kwargs):
+            return Response()
+
+    class Client:
+        chat = type("Chat", (), {"completions": Completions()})()
+
+    tracker = TokenUsage()
+    text = chat_completion(Client(), system_prompt="s", user_prompt="u", usage=tracker)
+
+    assert text == "ответ модели"
+    assert tracker.llm_calls == 1
+    assert tracker.prompt_tokens == 10
+    assert tracker.completion_tokens == 5
+    assert tracker.total_tokens == 15
+    assert tracker.to_dict()["total_tokens"] == 15
+
+
+def test_token_usage_supports_dict_usage_and_embedding():
+    tracker = TokenUsage()
+    tracker.add_chat_response({"usage": {"input_tokens": 7, "output_tokens": 3}})
+    tracker.add_embedding_response({"usage": {"total_tokens": 4}})
+
+    assert tracker.prompt_tokens == 7
+    assert tracker.completion_tokens == 3
+    assert tracker.embedding_tokens == 4
+    assert tracker.total_tokens == 14
+    assert tracker.to_dict() == {
+        "prompt_tokens": 7,
+        "completion_tokens": 3,
+        "embedding_tokens": 4,
+        "total_tokens": 14,
+        "llm_calls": 0,
+        "embedding_calls": 0,
+    }

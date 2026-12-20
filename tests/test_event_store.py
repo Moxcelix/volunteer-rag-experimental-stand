@@ -88,16 +88,32 @@ def test_chat_store_messages_and_persistence(tmp_path):
     assert session.title == "Новый чат"
 
     store.add_message(session.id, "user", "Привет")
-    store.add_message(session.id, "assistant", "Здравствуйте")
+    store.add_message(session.id, "assistant", "Здравствуйте", usage={"total_tokens": 12})
     assert session.title == "Привет"
 
     reloaded = ChatStore(str(path))
     loaded = reloaded.get_session(session.id)
     assert [m.content for m in loaded.messages] == ["Привет", "Здравствуйте"]
     assert loaded.messages[0].role == "user"
+    assert loaded.messages[0].usage is None
+    assert loaded.messages[1].usage == {"total_tokens": 12}
 
     assert reloaded.delete_session(session.id) is True
     assert reloaded.delete_session("missing") is False
+
+
+def test_qdrant_existing_ids_filters_known_points():
+    from event_store.vector_store import QdrantVectorStore
+
+    class StubClient:
+        def retrieve(self, collection_name, ids, with_payload, with_vectors):
+            return [type("Point", (), {"id": ids[0]})()]
+
+    store = QdrantVectorStore.__new__(QdrantVectorStore)
+    store._client = StubClient()
+
+    assert store.existing_ids(["a", "b"]) == {"a"}
+    assert store.existing_ids([]) == set()
 
 
 def test_chat_session_from_dict_does_not_mutate_input():

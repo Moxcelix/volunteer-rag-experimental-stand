@@ -106,6 +106,22 @@ class QdrantVectorStore:
         logger.info("Deleted point %s from Qdrant", doc_id)
         return True
 
+    def existing_ids(self, doc_ids: List[str]) -> set[str]:
+        """Return the subset of doc_ids that already exist as points in Qdrant."""
+        if self._client is None or not doc_ids:
+            return set()
+        try:
+            points = self._client.retrieve(
+                collection_name=COLLECTION_NAME,
+                ids=list(doc_ids),
+                with_payload=False,
+                with_vectors=False,
+            )
+        except Exception:
+            logger.exception("Failed to check existing points in Qdrant")
+            return set()
+        return {str(point.id) for point in points}
+
     def search(
         self,
         query_vector: List[float],
