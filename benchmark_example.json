@@ -6,146 +6,1110 @@
     ]
   },
   {
-    "query": "Порекомендуй мне что-нибудь кроме темы с пожилыми",
+    "query": "Какие есть встречи с юрисконсультами для школьников?",
     "expected_event_ids": [
-      "08dae044-6562-4fb9-8edc-6494a240b349",
-      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
-      "cc186027-9a16-4725-8875-04e99992404f",
-      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
-      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
-      "df6266fa-561c-42dd-963b-6973a75c78bc",
-      "eeb8ad36-8fed-461e-be5f-05d07d1af225",
-      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
-      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
-      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
-      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
-      "2a9f044c-ff02-457f-bb88-309642959344",
-      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
-      "74d0dde6-f0b9-480c-bd27-5370c392b350",
-      "e0e89fa8-47f1-4420-943c-b49db787d370",
-      "94a923bf-ce41-411f-b26f-41c103a51fdb",
-      "40839572-1abe-42ee-a2f3-a5245d08814c",
-      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
-      "3329fec7-5139-43e6-a359-8097514274d3",
-      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
-      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
-      "75b0f554-04c2-408a-abde-156c2b3eaaff",
-      "cc30fb9a-1555-4366-a484-68e07ff8a250",
-      "7def5d8f-31cf-4cd4-9ed6-00a61a1922fe",
-      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5",
-      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
-      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef",
-      "c7648a5b-5e22-4476-9a3a-81be42eaaf59",
-      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
-      "fab38d46-7167-40a3-a274-774404acad68",
-      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74"
+      "94a923bf-ce41-411f-b26f-41c103a51fdb"
     ]
   },
   {
-    "query": "Порекомендуй помочь животным",
+    "query": "Порекомендуй карьерное мероприятие для школьников",
     "expected_event_ids": [
-      "40839572-1abe-42ee-a2f3-a5245d08814c",
-      "45906a8a-16d3-4738-99c1-31b5323d66e5",
-      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5"
+      "3dec6632-bc30-4692-a8e1-b360fb8724b8",
+      "974c93a9-1559-45fb-913d-811740b7b95d",
+      "febfdbbc-6e30-48ee-a5b8-ff8a57a42108"
     ]
   },
   {
-    "query": "Порекомендуй эко-мероприятие на берегу реки",
+    "query": "Хочу помочь с профориентацией старшеклассников",
     "expected_event_ids": [
-      "2a9f044c-ff02-457f-bb88-309642959344",
-      "08dae044-6562-4fb9-8edc-6494a240b349"
+      "3dec6632-bc30-4692-a8e1-b360fb8724b8",
+      "974c93a9-1559-45fb-913d-811740b7b95d",
+      "febfdbbc-6e30-48ee-a5b8-ff8a57a42108"
     ]
   },
   {
-    "query": "Порекомендуй мероприятие про донорство крови в офисе",
+    "query": "Где нужны волонтёры для экскурсий по офису для школьников?",
     "expected_event_ids": [
-      "cb4bd2a6-887c-4991-8a1e-1aadbacca008",
-      "46c1fe2c-3bda-47a5-813e-9f0fe63c22e6",
-      "66b4d5fa-244b-4647-b33f-4ee1f939c6d2"
+      "974c93a9-1559-45fb-913d-811740b7b95d",
+      "3dec6632-bc30-4692-a8e1-b360fb8724b8",
+      "febfdbbc-6e30-48ee-a5b8-ff8a57a42108"
     ]
   },
   {
-    "query": "Порекомендуй занятие по программированию для детей",
+    "query": "Мероприятия про профессии и карьеру для детей",
     "expected_event_ids": [
-      "f0266a5c-3a81-4541-ace3-bd67d6aed1ea",
-      "662ded09-8bd0-49b7-b608-1cd7dfa6ce6d",
-      "80602d28-bf3b-4c27-a752-4671af20aeeb"
-    ]
-  },
-  {
-    "query": "Порекомендуй помочь пожилым людям",
-    "expected_event_ids": [
-      "fd30d408-a455-4039-b5b8-a0ca772197e3",
-      "f8adf1ce-dc38-44d6-9736-623f6fd9ca64",
-      "3d73a8cc-dd0b-4b35-9ea6-df9761b8906b",
-      "da36bd23-b691-40bf-8753-42eae6347145"
-    ]
-  },
-  {
-    "query": "Порекомендуй эко-мероприятие, но не уборку территории",
-    "expected_event_ids": [
-      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
-      "cc186027-9a16-4725-8875-04e99992404f",
-      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
-      "eeb8ad36-8fed-461e-be5f-05d07d1af225",
-      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
-      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
-      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
-      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
-      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
-      "74d0dde6-f0b9-480c-bd27-5370c392b350"
+      "3dec6632-bc30-4692-a8e1-b360fb8724b8",
+      "974c93a9-1559-45fb-913d-811740b7b95d",
+      "febfdbbc-6e30-48ee-a5b8-ff8a57a42108"
     ]
   },
   {
     "query": "Порекомендуй финансовую грамотность для взрослых",
     "expected_event_ids": [
       "442f2c0f-3683-47f4-9e1e-ef7469c77b0e",
-      "c05d9305-319b-4cf7-8cf8-22ad28f95b82",
-      "57b45f69-7810-42e2-b956-d3d3c0523568"
+      "57b45f69-7810-42e2-b956-d3d3c0523568",
+      "c05d9305-319b-4cf7-8cf8-22ad28f95b82"
     ]
   },
   {
-    "query": "Порекомендуй карьерное мероприятие для школьников",
+    "query": "Курсы по бюджету и накоплениям",
     "expected_event_ids": [
-      "974c93a9-1559-45fb-913d-811740b7b95d",
+      "442f2c0f-3683-47f4-9e1e-ef7469c77b0e",
+      "57b45f69-7810-42e2-b956-d3d3c0523568",
+      "c05d9305-319b-4cf7-8cf8-22ad28f95b82"
+    ]
+  },
+  {
+    "query": "Какие есть занятия по инвестициям?",
+    "expected_event_ids": [
+      "442f2c0f-3683-47f4-9e1e-ef7469c77b0e",
+      "57b45f69-7810-42e2-b956-d3d3c0523568",
+      "c05d9305-319b-4cf7-8cf8-22ad28f95b82"
+    ]
+  },
+  {
+    "query": "Порекомендуй мероприятие про финансы",
+    "expected_event_ids": [
+      "442f2c0f-3683-47f4-9e1e-ef7469c77b0e",
+      "57b45f69-7810-42e2-b956-d3d3c0523568",
+      "c05d9305-319b-4cf7-8cf8-22ad28f95b82"
+    ]
+  },
+  {
+    "query": "Порекомендуй занятие по программированию для детей",
+    "expected_event_ids": [
+      "662ded09-8bd0-49b7-b608-1cd7dfa6ce6d",
+      "80602d28-bf3b-4c27-a752-4671af20aeeb",
+      "f0266a5c-3a81-4541-ace3-bd67d6aed1ea"
+    ]
+  },
+  {
+    "query": "Куда отдать ребёнка на Scratch или Python?",
+    "expected_event_ids": [
+      "662ded09-8bd0-49b7-b608-1cd7dfa6ce6d",
+      "80602d28-bf3b-4c27-a752-4671af20aeeb",
+      "f0266a5c-3a81-4541-ace3-bd67d6aed1ea"
+    ]
+  },
+  {
+    "query": "Ищу мастер-класс по робототехнике для детей",
+    "expected_event_ids": [
+      "80602d28-bf3b-4c27-a752-4671af20aeeb"
+    ]
+  },
+  {
+    "query": "Порекомендуй курсы программирования для школьников",
+    "expected_event_ids": [
+      "662ded09-8bd0-49b7-b608-1cd7dfa6ce6d",
+      "80602d28-bf3b-4c27-a752-4671af20aeeb",
+      "f0266a5c-3a81-4541-ace3-bd67d6aed1ea"
+    ]
+  },
+  {
+    "query": "Есть ли занятия по математике для школьников?",
+    "expected_event_ids": [
+      "75900b0b-9818-4760-8bdb-ee857f5d71e0",
+      "85dd1f1b-ece0-4d5b-82e7-f28498740391"
+    ]
+  },
+  {
+    "query": "Нужна помощь в подготовке к ЕГЭ по математике",
+    "expected_event_ids": [
+      "75900b0b-9818-4760-8bdb-ee857f5d71e0",
+      "85dd1f1b-ece0-4d5b-82e7-f28498740391"
+    ]
+  },
+  {
+    "query": "Какие образовательные мероприятия для детей 10-14 лет?",
+    "expected_event_ids": [
+      "f0266a5c-3a81-4541-ace3-bd67d6aed1ea",
+      "662ded09-8bd0-49b7-b608-1cd7dfa6ce6d",
+      "80602d28-bf3b-4c27-a752-4671af20aeeb",
+      "85dd1f1b-ece0-4d5b-82e7-f28498740391",
+      "75900b0b-9818-4760-8bdb-ee857f5d71e0"
+    ]
+  },
+  {
+    "query": "Порекомендуй интеллектуальные занятия для детей",
+    "expected_event_ids": [
       "3dec6632-bc30-4692-a8e1-b360fb8724b8",
-      "febfdbbc-6e30-48ee-a5b8-ff8a57a42108",
-      "94a923bf-ce41-411f-b26f-41c103a51fdb"
+      "662ded09-8bd0-49b7-b608-1cd7dfa6ce6d",
+      "75900b0b-9818-4760-8bdb-ee857f5d71e0",
+      "75b0f554-04c2-408a-abde-156c2b3eaaff",
+      "80602d28-bf3b-4c27-a752-4671af20aeeb",
+      "85dd1f1b-ece0-4d5b-82e7-f28498740391",
+      "974c93a9-1559-45fb-913d-811740b7b95d",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "f0266a5c-3a81-4541-ace3-bd67d6aed1ea",
+      "febfdbbc-6e30-48ee-a5b8-ff8a57a42108"
+    ]
+  },
+  {
+    "query": "Порекомендуй мероприятие про донорство крови в офисе",
+    "expected_event_ids": [
+      "46c1fe2c-3bda-47a5-813e-9f0fe63c22e6",
+      "66b4d5fa-244b-4647-b33f-4ee1f939c6d2",
+      "cb4bd2a6-887c-4991-8a1e-1aadbacca008"
+    ]
+  },
+  {
+    "query": "Где можно сдать кровь в бизнес-центре?",
+    "expected_event_ids": [
+      "46c1fe2c-3bda-47a5-813e-9f0fe63c22e6",
+      "66b4d5fa-244b-4647-b33f-4ee1f939c6d2",
+      "cb4bd2a6-887c-4991-8a1e-1aadbacca008"
+    ]
+  },
+  {
+    "query": "Ищу донорскую акцию на предприятии",
+    "expected_event_ids": [
+      "66b4d5fa-244b-4647-b33f-4ee1f939c6d2"
+    ]
+  },
+  {
+    "query": "Донорство в выходной день",
+    "expected_event_ids": [
+      "4116a001-081f-468a-b1f4-9a5b49a0d220"
+    ]
+  },
+  {
+    "query": "Хочу сдать кровь в поддержку пациентов больницы",
+    "expected_event_ids": [
+      "230de958-cb78-4918-9d17-fe7c6d4daa2e"
+    ]
+  },
+  {
+    "query": "Донорская акция в спортивном центре",
+    "expected_event_ids": [
+      "62a02f12-ce3f-4e1c-8283-60141cceb1e5"
+    ]
+  },
+  {
+    "query": "Порекомендуй любые донорские мероприятия",
+    "expected_event_ids": [
+      "01c9a7aa-cc32-45e4-8eb4-fb759bdeecc0",
+      "230de958-cb78-4918-9d17-fe7c6d4daa2e",
+      "4116a001-081f-468a-b1f4-9a5b49a0d220",
+      "46c1fe2c-3bda-47a5-813e-9f0fe63c22e6",
+      "62a02f12-ce3f-4e1c-8283-60141cceb1e5",
+      "66b4d5fa-244b-4647-b33f-4ee1f939c6d2",
+      "77da2b1a-17f4-4dba-a425-f36fe48ad743",
+      "cb4bd2a6-887c-4991-8a1e-1aadbacca008"
+    ]
+  },
+  {
+    "query": "Помощь детям с онкологией — сдача крови",
+    "expected_event_ids": [
+      "01c9a7aa-cc32-45e4-8eb4-fb759bdeecc0"
+    ]
+  },
+  {
+    "query": "Донорство, но не в офисе",
+    "expected_event_ids": [
+      "01c9a7aa-cc32-45e4-8eb4-fb759bdeecc0",
+      "230de958-cb78-4918-9d17-fe7c6d4daa2e",
+      "4116a001-081f-468a-b1f4-9a5b49a0d220",
+      "62a02f12-ce3f-4e1c-8283-60141cceb1e5",
+      "77da2b1a-17f4-4dba-a425-f36fe48ad743"
+    ]
+  },
+  {
+    "query": "Мероприятия по донорству крови",
+    "expected_event_ids": [
+      "01c9a7aa-cc32-45e4-8eb4-fb759bdeecc0",
+      "230de958-cb78-4918-9d17-fe7c6d4daa2e",
+      "4116a001-081f-468a-b1f4-9a5b49a0d220",
+      "46c1fe2c-3bda-47a5-813e-9f0fe63c22e6",
+      "62a02f12-ce3f-4e1c-8283-60141cceb1e5",
+      "66b4d5fa-244b-4647-b33f-4ee1f939c6d2",
+      "77da2b1a-17f4-4dba-a425-f36fe48ad743",
+      "cb4bd2a6-887c-4991-8a1e-1aadbacca008"
+    ]
+  },
+  {
+    "query": "Порекомендуй помочь животным",
+    "expected_event_ids": [
+      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5",
+      "40839572-1abe-42ee-a2f3-a5245d08814c",
+      "45906a8a-16d3-4738-99c1-31b5323d66e5"
+    ]
+  },
+  {
+    "query": "Где нужны волонтёры в приюте для собак?",
+    "expected_event_ids": [
+      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5",
+      "40839572-1abe-42ee-a2f3-a5245d08814c",
+      "45906a8a-16d3-4738-99c1-31b5323d66e5"
+    ]
+  },
+  {
+    "query": "Сбор корма для приюта",
+    "expected_event_ids": [
+      "40839572-1abe-42ee-a2f3-a5245d08814c"
+    ]
+  },
+  {
+    "query": "Помощь приюту: выгул собак и уборка вольеров",
+    "expected_event_ids": [
+      "45906a8a-16d3-4738-99c1-31b5323d66e5",
+      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5"
+    ]
+  },
+  {
+    "query": "Порекомендуй помочь пожилым людям",
+    "expected_event_ids": [
+      "3d73a8cc-dd0b-4b35-9ea6-df9761b8906b",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "f8adf1ce-dc38-44d6-9736-623f6fd9ca64",
+      "fd30d408-a455-4039-b5b8-a0ca772197e3"
+    ]
+  },
+  {
+    "query": "Мероприятия в доме престарелых",
+    "expected_event_ids": [
+      "fd30d408-a455-4039-b5b8-a0ca772197e3",
+      "3d73a8cc-dd0b-4b35-9ea6-df9761b8906b",
+      "da36bd23-b691-40bf-8753-42eae6347145"
+    ]
+  },
+  {
+    "query": "Помоги пожилым, но без физической работы",
+    "expected_event_ids": [
+      "f8adf1ce-dc38-44d6-9736-623f6fd9ca64"
+    ]
+  },
+  {
+    "query": "Обучение компьютерной грамотности для пожилых",
+    "expected_event_ids": [
+      "f8adf1ce-dc38-44d6-9736-623f6fd9ca64"
+    ]
+  },
+  {
+    "query": "Забота о старшем поколении",
+    "expected_event_ids": [
+      "3d73a8cc-dd0b-4b35-9ea6-df9761b8906b",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "f8adf1ce-dc38-44d6-9736-623f6fd9ca64",
+      "fd30d408-a455-4039-b5b8-a0ca772197e3"
+    ]
+  },
+  {
+    "query": "Порекомендуй мероприятия для детей",
+    "expected_event_ids": [
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3dec6632-bc30-4692-a8e1-b360fb8724b8",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "662ded09-8bd0-49b7-b608-1cd7dfa6ce6d",
+      "75900b0b-9818-4760-8bdb-ee857f5d71e0",
+      "75b0f554-04c2-408a-abde-156c2b3eaaff",
+      "80602d28-bf3b-4c27-a752-4671af20aeeb",
+      "85dd1f1b-ece0-4d5b-82e7-f28498740391",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "974c93a9-1559-45fb-913d-811740b7b95d",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "f0266a5c-3a81-4541-ace3-bd67d6aed1ea",
+      "febfdbbc-6e30-48ee-a5b8-ff8a57a42108"
+    ]
+  },
+  {
+    "query": "Куда пойти с ребёнком на волонтёрство?",
+    "expected_event_ids": [
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3dec6632-bc30-4692-a8e1-b360fb8724b8",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "662ded09-8bd0-49b7-b608-1cd7dfa6ce6d",
+      "75900b0b-9818-4760-8bdb-ee857f5d71e0",
+      "75b0f554-04c2-408a-abde-156c2b3eaaff",
+      "80602d28-bf3b-4c27-a752-4671af20aeeb",
+      "85dd1f1b-ece0-4d5b-82e7-f28498740391",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "974c93a9-1559-45fb-913d-811740b7b95d",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "f0266a5c-3a81-4541-ace3-bd67d6aed1ea",
+      "febfdbbc-6e30-48ee-a5b8-ff8a57a42108"
+    ]
+  },
+  {
+    "query": "Есть ли мероприятия для детей из детского дома?",
+    "expected_event_ids": [
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607"
+    ]
+  },
+  {
+    "query": "Помощь детям",
+    "expected_event_ids": [
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3dec6632-bc30-4692-a8e1-b360fb8724b8",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "662ded09-8bd0-49b7-b608-1cd7dfa6ce6d",
+      "75900b0b-9818-4760-8bdb-ee857f5d71e0",
+      "75b0f554-04c2-408a-abde-156c2b3eaaff",
+      "80602d28-bf3b-4c27-a752-4671af20aeeb",
+      "85dd1f1b-ece0-4d5b-82e7-f28498740391",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "974c93a9-1559-45fb-913d-811740b7b95d",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "f0266a5c-3a81-4541-ace3-bd67d6aed1ea",
+      "febfdbbc-6e30-48ee-a5b8-ff8a57a42108"
+    ]
+  },
+  {
+    "query": "Праздник для детей",
+    "expected_event_ids": [
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607"
+    ]
+  },
+  {
+    "query": "Порекомендуй мероприятия для детей, но без спорта",
+    "expected_event_ids": [
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "3dec6632-bc30-4692-a8e1-b360fb8724b8",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "662ded09-8bd0-49b7-b608-1cd7dfa6ce6d",
+      "75900b0b-9818-4760-8bdb-ee857f5d71e0",
+      "75b0f554-04c2-408a-abde-156c2b3eaaff",
+      "80602d28-bf3b-4c27-a752-4671af20aeeb",
+      "85dd1f1b-ece0-4d5b-82e7-f28498740391",
+      "974c93a9-1559-45fb-913d-811740b7b95d",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "f0266a5c-3a81-4541-ace3-bd67d6aed1ea",
+      "febfdbbc-6e30-48ee-a5b8-ff8a57a42108"
+    ]
+  },
+  {
+    "query": "Творческие занятия для детей",
+    "expected_event_ids": [
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "75b0f554-04c2-408a-abde-156c2b3eaaff",
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607"
+    ]
+  },
+  {
+    "query": "Порекомендуй эко-мероприятия",
+    "expected_event_ids": [
+      "08dae044-6562-4fb9-8edc-6494a240b349",
+      "2a9f044c-ff02-457f-bb88-309642959344",
+      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
+      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
+      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
+      "74d0dde6-f0b9-480c-bd27-5370c392b350",
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
+      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
+      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
+      "cc186027-9a16-4725-8875-04e99992404f",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370",
+      "eeb8ad36-8fed-461e-be5f-05d07d1af225"
+    ]
+  },
+  {
+    "query": "Какие есть экологические акции?",
+    "expected_event_ids": [
+      "08dae044-6562-4fb9-8edc-6494a240b349",
+      "2a9f044c-ff02-457f-bb88-309642959344",
+      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
+      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
+      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
+      "74d0dde6-f0b9-480c-bd27-5370c392b350",
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
+      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
+      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
+      "cc186027-9a16-4725-8875-04e99992404f",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370",
+      "eeb8ad36-8fed-461e-be5f-05d07d1af225"
+    ]
+  },
+  {
+    "query": "Хочу помочь природе",
+    "expected_event_ids": [
+      "08dae044-6562-4fb9-8edc-6494a240b349",
+      "2a9f044c-ff02-457f-bb88-309642959344",
+      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
+      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
+      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
+      "74d0dde6-f0b9-480c-bd27-5370c392b350",
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
+      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
+      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
+      "cc186027-9a16-4725-8875-04e99992404f",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370",
+      "eeb8ad36-8fed-461e-be5f-05d07d1af225"
+    ]
+  },
+  {
+    "query": "Эко-волонтёрство в городе",
+    "expected_event_ids": [
+      "08dae044-6562-4fb9-8edc-6494a240b349",
+      "2a9f044c-ff02-457f-bb88-309642959344",
+      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
+      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
+      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
+      "74d0dde6-f0b9-480c-bd27-5370c392b350",
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
+      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
+      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
+      "cc186027-9a16-4725-8875-04e99992404f",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370",
+      "eeb8ad36-8fed-461e-be5f-05d07d1af225"
+    ]
+  },
+  {
+    "query": "Порекомендуй эко-мероприятие на берегу реки",
+    "expected_event_ids": [
+      "08dae044-6562-4fb9-8edc-6494a240b349",
+      "2a9f044c-ff02-457f-bb88-309642959344"
+    ]
+  },
+  {
+    "query": "Уборка берега реки",
+    "expected_event_ids": [
+      "08dae044-6562-4fb9-8edc-6494a240b349",
+      "2a9f044c-ff02-457f-bb88-309642959344"
+    ]
+  },
+  {
+    "query": "Хочу посадить деревья",
+    "expected_event_ids": [
+      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
+      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1"
+    ]
+  },
+  {
+    "query": "Посадка цветов на клумбе",
+    "expected_event_ids": [
+      "c3be5e14-9f3c-4637-90ab-5e493d70af1e"
+    ]
+  },
+  {
+    "query": "Озеленение города",
+    "expected_event_ids": [
+      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
+      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
+      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "e0e89fa8-47f1-4420-943c-b49db787d370"
+    ]
+  },
+  {
+    "query": "Сбор макулатуры",
+    "expected_event_ids": [
+      "eeb8ad36-8fed-461e-be5f-05d07d1af225"
+    ]
+  },
+  {
+    "query": "Куда сдать батарейки?",
+    "expected_event_ids": [
+      "6b9fc774-2ab1-450a-8473-f56c770b6ac7"
+    ]
+  },
+  {
+    "query": "Раздельный сбор и переработка",
+    "expected_event_ids": [
+      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
+      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
+      "cc186027-9a16-4725-8875-04e99992404f",
+      "eeb8ad36-8fed-461e-be5f-05d07d1af225"
+    ]
+  },
+  {
+    "query": "Эко-акции в офисе",
+    "expected_event_ids": [
+      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
+      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
+      "74d0dde6-f0b9-480c-bd27-5370c392b350",
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
+      "cc186027-9a16-4725-8875-04e99992404f"
+    ]
+  },
+  {
+    "query": "Эко-лекция для сотрудников",
+    "expected_event_ids": [
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
+      "74d0dde6-f0b9-480c-bd27-5370c392b350"
+    ]
+  },
+  {
+    "query": "Лекции про экологию и переработку",
+    "expected_event_ids": [
+      "74d0dde6-f0b9-480c-bd27-5370c392b350",
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11"
+    ]
+  },
+  {
+    "query": "Эко-квест для школьников",
+    "expected_event_ids": [
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11"
+    ]
+  },
+  {
+    "query": "Уборка территории",
+    "expected_event_ids": [
+      "08dae044-6562-4fb9-8edc-6494a240b349",
+      "2a9f044c-ff02-457f-bb88-309642959344",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370"
+    ]
+  },
+  {
+    "query": "Благоустройство двора",
+    "expected_event_ids": [
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "e0e89fa8-47f1-4420-943c-b49db787d370"
+    ]
+  },
+  {
+    "query": "Субботник",
+    "expected_event_ids": [
+      "08dae044-6562-4fb9-8edc-6494a240b349",
+      "2a9f044c-ff02-457f-bb88-309642959344",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370"
+    ]
+  },
+  {
+    "query": "Эко-мероприятие, но не уборку территории",
+    "expected_event_ids": [
+      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
+      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
+      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
+      "74d0dde6-f0b9-480c-bd27-5370c392b350",
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
+      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
+      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
+      "cc186027-9a16-4725-8875-04e99992404f",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "eeb8ad36-8fed-461e-be5f-05d07d1af225"
+    ]
+  },
+  {
+    "query": "Экологические акции без уборки",
+    "expected_event_ids": [
+      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
+      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
+      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
+      "74d0dde6-f0b9-480c-bd27-5370c392b350",
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
+      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
+      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
+      "cc186027-9a16-4725-8875-04e99992404f",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "eeb8ad36-8fed-461e-be5f-05d07d1af225"
+    ]
+  },
+  {
+    "query": "Эко-мероприятие, кроме уборки и посадки",
+    "expected_event_ids": [
+      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
+      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
+      "74d0dde6-f0b9-480c-bd27-5370c392b350",
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
+      "cc186027-9a16-4725-8875-04e99992404f",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "eeb8ad36-8fed-461e-be5f-05d07d1af225"
+    ]
+  },
+  {
+    "query": "Посадка растений, но не уборка",
+    "expected_event_ids": [
+      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
+      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
+      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "e0e89fa8-47f1-4420-943c-b49db787d370"
+    ]
+  },
+  {
+    "query": "Эко-просвещение для взрослых",
+    "expected_event_ids": [
+      "74d0dde6-f0b9-480c-bd27-5370c392b350",
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11"
+    ]
+  },
+  {
+    "query": "Переработка пластика",
+    "expected_event_ids": [
+      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac"
+    ]
+  },
+  {
+    "query": "Порекомендуй спортивное мероприятие",
+    "expected_event_ids": [
+      "2bcb49df-8811-4fcb-a8cb-f203fb080761",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "f9577037-75eb-4a7b-998b-24444f75858f"
+    ]
+  },
+  {
+    "query": "Хочу помочь на городском забеге",
+    "expected_event_ids": [
+      "f9577037-75eb-4a7b-998b-24444f75858f",
+      "2bcb49df-8811-4fcb-a8cb-f203fb080761"
+    ]
+  },
+  {
+    "query": "Спортивный праздник для детей",
+    "expected_event_ids": [
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d"
+    ]
+  },
+  {
+    "query": "Волонтёрство на фестивале",
+    "expected_event_ids": [
+      "8067afaa-c624-48b2-95cb-eec99aacd09d",
+      "a861c7fd-13e4-4a42-9cbc-e72e832e2345",
+      "f0bb7e82-ec8b-4dd7-b2ec-0b59ef388924"
+    ]
+  },
+  {
+    "query": "Помощь на городском фестивале еды",
+    "expected_event_ids": [
+      "a861c7fd-13e4-4a42-9cbc-e72e832e2345",
+      "8067afaa-c624-48b2-95cb-eec99aacd09d"
+    ]
+  },
+  {
+    "query": "Книжный фестиваль",
+    "expected_event_ids": [
+      "f0bb7e82-ec8b-4dd7-b2ec-0b59ef388924"
+    ]
+  },
+  {
+    "query": "Благотворительный концерт",
+    "expected_event_ids": [
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59"
+    ]
+  },
+  {
+    "query": "Помощь в организации концерта",
+    "expected_event_ids": [
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59"
+    ]
+  },
+  {
+    "query": "Организация городского пикника",
+    "expected_event_ids": [
+      "3b0e0520-8210-41ee-9970-d3b28a66316f"
+    ]
+  },
+  {
+    "query": "Благотворительная ярмарка",
+    "expected_event_ids": [
+      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74"
+    ]
+  },
+  {
+    "query": "Организация летнего лагеря",
+    "expected_event_ids": [
+      "cc30fb9a-1555-4366-a484-68e07ff8a250"
+    ]
+  },
+  {
+    "query": "Волонтёрство на спортивном празднике",
+    "expected_event_ids": [
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d"
+    ]
+  },
+  {
+    "query": "Какие есть волонтёрские смены на городских событиях?",
+    "expected_event_ids": [
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "2bcb49df-8811-4fcb-a8cb-f203fb080761",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3b0e0520-8210-41ee-9970-d3b28a66316f",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
+      "8067afaa-c624-48b2-95cb-eec99aacd09d",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "a861c7fd-13e4-4a42-9cbc-e72e832e2345",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "f0bb7e82-ec8b-4dd7-b2ec-0b59ef388924",
+      "f9577037-75eb-4a7b-998b-24444f75858f",
+      "fab38d46-7167-40a3-a274-774404acad68"
+    ]
+  },
+  {
+    "query": "Событийное волонтёрство",
+    "expected_event_ids": [
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "2bcb49df-8811-4fcb-a8cb-f203fb080761",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3b0e0520-8210-41ee-9970-d3b28a66316f",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
+      "8067afaa-c624-48b2-95cb-eec99aacd09d",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "a861c7fd-13e4-4a42-9cbc-e72e832e2345",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "f0bb7e82-ec8b-4dd7-b2ec-0b59ef388924",
+      "f9577037-75eb-4a7b-998b-24444f75858f",
+      "fab38d46-7167-40a3-a274-774404acad68"
+    ]
+  },
+  {
+    "query": "Помощь на городских праздниках",
+    "expected_event_ids": [
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "2bcb49df-8811-4fcb-a8cb-f203fb080761",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3b0e0520-8210-41ee-9970-d3b28a66316f",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
+      "8067afaa-c624-48b2-95cb-eec99aacd09d",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "a861c7fd-13e4-4a42-9cbc-e72e832e2345",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "f0bb7e82-ec8b-4dd7-b2ec-0b59ef388924",
+      "f9577037-75eb-4a7b-998b-24444f75858f",
+      "fab38d46-7167-40a3-a274-774404acad68"
+    ]
+  },
+  {
+    "query": "Порекомендуй мне что-нибудь кроме темы с пожилыми",
+    "expected_event_ids": [
+      "08dae044-6562-4fb9-8edc-6494a240b349",
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "2a9f044c-ff02-457f-bb88-309642959344",
+      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3329fec7-5139-43e6-a359-8097514274d3",
+      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
+      "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
+      "40839572-1abe-42ee-a2f3-a5245d08814c",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "45906a8a-16d3-4738-99c1-31b5323d66e5",
+      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
+      "74d0dde6-f0b9-480c-bd27-5370c392b350",
+      "75b0f554-04c2-408a-abde-156c2b3eaaff",
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
+      "7def5d8f-31cf-4cd4-9ed6-00a61a1922fe",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "94a923bf-ce41-411f-b26f-41c103a51fdb",
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74",
+      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
+      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59",
+      "cc186027-9a16-4725-8875-04e99992404f",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370",
+      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef",
+      "eeb8ad36-8fed-461e-be5f-05d07d1af225",
+      "fab38d46-7167-40a3-a274-774404acad68"
     ]
   },
   {
     "query": "Порекомендуй что-нибудь кроме юридической темы",
     "expected_event_ids": [
       "08dae044-6562-4fb9-8edc-6494a240b349",
-      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
-      "cc186027-9a16-4725-8875-04e99992404f",
-      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
-      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
-      "df6266fa-561c-42dd-963b-6973a75c78bc",
-      "eeb8ad36-8fed-461e-be5f-05d07d1af225",
-      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
-      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
-      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
-      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
       "2a9f044c-ff02-457f-bb88-309642959344",
+      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3329fec7-5139-43e6-a359-8097514274d3",
+      "3d73a8cc-dd0b-4b35-9ea6-df9761b8906b",
+      "3fcdc101-65f2-4b75-bd4a-583549fae54b",
       "406e6bf2-8abf-4a2d-b94a-4928ad21ebac",
-      "74d0dde6-f0b9-480c-bd27-5370c392b350",
-      "e0e89fa8-47f1-4420-943c-b49db787d370",
       "40839572-1abe-42ee-a2f3-a5245d08814c",
       "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
-      "3329fec7-5139-43e6-a359-8097514274d3",
-      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
-      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "45906a8a-16d3-4738-99c1-31b5323d66e5",
+      "6b9fc774-2ab1-450a-8473-f56c770b6ac7",
+      "74d0dde6-f0b9-480c-bd27-5370c392b350",
       "75b0f554-04c2-408a-abde-156c2b3eaaff",
-      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
       "7def5d8f-31cf-4cd4-9ed6-00a61a1922fe",
-      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5",
-      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
-      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef",
-      "c7648a5b-5e22-4476-9a3a-81be42eaaf59",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "aa4bbe5e-5eab-45e0-8bbf-223433e7b95f",
       "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74",
+      "c38fcd52-0e7a-4802-a0b7-aa5320e654e1",
+      "c3be5e14-9f3c-4637-90ab-5e493d70af1e",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59",
+      "cc186027-9a16-4725-8875-04e99992404f",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "d5adb7a3-9703-468e-b2b1-571480b3fa11",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370",
+      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef",
+      "eeb8ad36-8fed-461e-be5f-05d07d1af225",
+      "f8adf1ce-dc38-44d6-9736-623f6fd9ca64",
       "fab38d46-7167-40a3-a274-774404acad68",
-      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74"
+      "fd30d408-a455-4039-b5b8-a0ca772197e3"
+    ]
+  },
+  {
+    "query": "Порекомендуй социальные мероприятия",
+    "expected_event_ids": [
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3329fec7-5139-43e6-a359-8097514274d3",
+      "3d73a8cc-dd0b-4b35-9ea6-df9761b8906b",
+      "40839572-1abe-42ee-a2f3-a5245d08814c",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "45906a8a-16d3-4738-99c1-31b5323d66e5",
+      "75b0f554-04c2-408a-abde-156c2b3eaaff",
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
+      "7def5d8f-31cf-4cd4-9ed6-00a61a1922fe",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "94a923bf-ce41-411f-b26f-41c103a51fdb",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370",
+      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef",
+      "f8adf1ce-dc38-44d6-9736-623f6fd9ca64",
+      "fab38d46-7167-40a3-a274-774404acad68",
+      "fd30d408-a455-4039-b5b8-a0ca772197e3"
+    ]
+  },
+  {
+    "query": "Хочу помочь людям",
+    "expected_event_ids": [
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3329fec7-5139-43e6-a359-8097514274d3",
+      "3d73a8cc-dd0b-4b35-9ea6-df9761b8906b",
+      "40839572-1abe-42ee-a2f3-a5245d08814c",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "45906a8a-16d3-4738-99c1-31b5323d66e5",
+      "75b0f554-04c2-408a-abde-156c2b3eaaff",
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
+      "7def5d8f-31cf-4cd4-9ed6-00a61a1922fe",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "94a923bf-ce41-411f-b26f-41c103a51fdb",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370",
+      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef",
+      "f8adf1ce-dc38-44d6-9736-623f6fd9ca64",
+      "fab38d46-7167-40a3-a274-774404acad68",
+      "fd30d408-a455-4039-b5b8-a0ca772197e3"
+    ]
+  },
+  {
+    "query": "Социальное волонтёрство",
+    "expected_event_ids": [
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3329fec7-5139-43e6-a359-8097514274d3",
+      "3d73a8cc-dd0b-4b35-9ea6-df9761b8906b",
+      "40839572-1abe-42ee-a2f3-a5245d08814c",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "45906a8a-16d3-4738-99c1-31b5323d66e5",
+      "75b0f554-04c2-408a-abde-156c2b3eaaff",
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
+      "7def5d8f-31cf-4cd4-9ed6-00a61a1922fe",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "94a923bf-ce41-411f-b26f-41c103a51fdb",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370",
+      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef",
+      "f8adf1ce-dc38-44d6-9736-623f6fd9ca64",
+      "fab38d46-7167-40a3-a274-774404acad68",
+      "fd30d408-a455-4039-b5b8-a0ca772197e3"
+    ]
+  },
+  {
+    "query": "Помощь нуждающимся семьям",
+    "expected_event_ids": [
+      "3329fec7-5139-43e6-a359-8097514274d3",
+      "7def5d8f-31cf-4cd4-9ed6-00a61a1922fe",
+      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef"
+    ]
+  },
+  {
+    "query": "Сбор вещей и продуктов для нуждающихся",
+    "expected_event_ids": [
+      "7def5d8f-31cf-4cd4-9ed6-00a61a1922fe",
+      "3329fec7-5139-43e6-a359-8097514274d3",
+      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef"
+    ]
+  },
+  {
+    "query": "Сортировка и упаковка продуктов",
+    "expected_event_ids": [
+      "3329fec7-5139-43e6-a359-8097514274d3",
+      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef"
+    ]
+  },
+  {
+    "query": "Сбор вещей для семей в трудной ситуации",
+    "expected_event_ids": [
+      "7def5d8f-31cf-4cd4-9ed6-00a61a1922fe"
+    ]
+  },
+  {
+    "query": "Помощь в продовольственном банке",
+    "expected_event_ids": [
+      "3329fec7-5139-43e6-a359-8097514274d3",
+      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef"
+    ]
+  },
+  {
+    "query": "Безопасность на дорогах",
+    "expected_event_ids": [
+      "fab38d46-7167-40a3-a274-774404acad68"
+    ]
+  },
+  {
+    "query": "Покраска пешеходных переходов",
+    "expected_event_ids": [
+      "fab38d46-7167-40a3-a274-774404acad68"
+    ]
+  },
+  {
+    "query": "Хочу помочь в благотворительности",
+    "expected_event_ids": [
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
+      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74",
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59"
+    ]
+  },
+  {
+    "query": "Волонтёрство в социальной сфере",
+    "expected_event_ids": [
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3329fec7-5139-43e6-a359-8097514274d3",
+      "3d73a8cc-dd0b-4b35-9ea6-df9761b8906b",
+      "40839572-1abe-42ee-a2f3-a5245d08814c",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "45906a8a-16d3-4738-99c1-31b5323d66e5",
+      "75b0f554-04c2-408a-abde-156c2b3eaaff",
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
+      "7def5d8f-31cf-4cd4-9ed6-00a61a1922fe",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "94a923bf-ce41-411f-b26f-41c103a51fdb",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "da36bd23-b691-40bf-8753-42eae6347145",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370",
+      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef",
+      "f8adf1ce-dc38-44d6-9736-623f6fd9ca64",
+      "fab38d46-7167-40a3-a274-774404acad68",
+      "fd30d408-a455-4039-b5b8-a0ca772197e3"
+    ]
+  },
+  {
+    "query": "Помощь семьям и детям в трудной ситуации",
+    "expected_event_ids": [
+      "3329fec7-5139-43e6-a359-8097514274d3",
+      "7def5d8f-31cf-4cd4-9ed6-00a61a1922fe",
+      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607"
+    ]
+  },
+  {
+    "query": "Помощь людям, но не пожилым",
+    "expected_event_ids": [
+      "0f2ef3f1-5e25-41c8-a1a0-9ace7f746607",
+      "2dcaba7c-8392-4a0e-99d3-ea2c2ee34bf5",
+      "319c2d75-91cb-44a3-8da3-8c99e2b8348c",
+      "3329fec7-5139-43e6-a359-8097514274d3",
+      "40839572-1abe-42ee-a2f3-a5245d08814c",
+      "44f8e410-06fe-4e0c-9e1d-a4209c245aaf",
+      "45906a8a-16d3-4738-99c1-31b5323d66e5",
+      "75b0f554-04c2-408a-abde-156c2b3eaaff",
+      "7c8a12b4-b226-458e-a2d9-1371c72a631d",
+      "7def5d8f-31cf-4cd4-9ed6-00a61a1922fe",
+      "90fd4e6c-925c-4cc5-9f81-71c950bdbdc0",
+      "94a923bf-ce41-411f-b26f-41c103a51fdb",
+      "bc4ed8b0-6252-490b-99c0-9acbe2b20c4d",
+      "bd53281c-3c71-4f5c-80a4-e8e1e04d1a74",
+      "c7648a5b-5e22-4476-9a3a-81be42eaaf59",
+      "cc30fb9a-1555-4366-a484-68e07ff8a250",
+      "d946d144-fc9a-49db-a82c-ef3f0aa471aa",
+      "df6266fa-561c-42dd-963b-6973a75c78bc",
+      "e0e89fa8-47f1-4420-943c-b49db787d370",
+      "eb1f39a6-ebcf-4520-bdd4-ab937f4e35ef",
+      "fab38d46-7167-40a3-a274-774404acad68"
     ]
   }
 ]
