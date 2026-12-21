@@ -30,6 +30,7 @@ class MockStore:
         query_vector: List[float],
         query_text: str,
         top_k: int = 5,
+        filters: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         logger.info("Mock store '%s' search (no results): %s", self._name, query_text[:80])
         return []
@@ -50,10 +51,11 @@ class QdrantRetriever:
         query_vector: List[float],
         query_text: str,
         top_k: int = 5,
+        filters: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
-        """Search events in Qdrant by vector similarity."""
+        """Search events in Qdrant by vector similarity with optional metadata filters."""
         results = []
-        for score, payload in self._vector_store.search(query_vector, top_k=top_k):
+        for score, payload in self._vector_store.search(query_vector, top_k=top_k, filters=filters):
             results.append({
                 "event_id": payload.get("event_id", ""),
                 "title": payload.get("title", ""),
@@ -107,6 +109,7 @@ class Retriever:
         query_text: str,
         targets: List[str],
         top_k: int = 5,
+        filters: Optional[Dict[str, Any]] = None,
     ) -> List[SearchResult]:
         """
         Search across the requested stores.
@@ -116,6 +119,7 @@ class Retriever:
             query_text: Original query text.
             targets: Stores to search (e.g., ["events", "articles"]).
             top_k: Number of results per store.
+            filters: Optional metadata filters passed to vector stores.
 
         Returns:
             List of SearchResult objects.
@@ -128,7 +132,7 @@ class Retriever:
                 continue
             results.append(SearchResult(
                 store_name=target,
-                documents=store.search(query_vector, query_text, top_k),
+                documents=store.search(query_vector, query_text, top_k, filters=filters),
                 query=query_text,
             ))
 

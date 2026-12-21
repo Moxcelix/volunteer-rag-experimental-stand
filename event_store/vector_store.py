@@ -135,15 +135,23 @@ class QdrantVectorStore:
         if self._client is None:
             return []
 
-        from qdrant_client.models import Filter, FieldCondition, MatchValue
+        from qdrant_client.models import FieldCondition, Filter, MatchAny, MatchValue
 
-        search_filter = None
+        conditions = []
         if filters:
-            conditions = [
-                FieldCondition(key=key, match=MatchValue(value=value))
-                for key, value in filters.items()
-            ]
-            search_filter = Filter(must=conditions)
+            for key, value in filters.items():
+                if isinstance(value, (list, tuple, set)):
+                    values = [item for item in value if item is not None]
+                    if not values:
+                        continue
+                    conditions.append(
+                        FieldCondition(key=key, match=MatchAny(any=list(values)))
+                    )
+                elif value is not None:
+                    conditions.append(
+                        FieldCondition(key=key, match=MatchValue(value=value))
+                    )
+        search_filter = Filter(must=conditions) if conditions else None
 
         response = self._client.query_points(
             collection_name=COLLECTION_NAME,

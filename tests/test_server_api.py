@@ -192,7 +192,7 @@ def test_chat_can_select_rag_type(api):
     _, client, _ = api
 
     types = client.get("/api/rag-types").json()
-    assert {item["id"] for item in types} == {"naive", "modular"}
+    assert {item["id"] for item in types} == {"naive", "modular", "modular_v2"}
 
     session_id = client.post("/api/chats").json()["id"]
 
@@ -304,8 +304,8 @@ def test_benchmark_run_counts_relevance_and_tokens(api):
     server.rag_pipelines["naive"] = StubPipeline()
 
     benchmark = [
-        {"query": "запрос 1", "expected_event_ids": ["id-1"]},
-        {"query": "запрос 2", "expected_event_ids": ["id-2"]},
+        {"query": "запрос 1", "expected_event_ids": ["id-1"], "excluded_event_ids": ["id-2"]},
+        {"query": "запрос 2", "expected_event_ids": ["id-2"], "excluded_event_ids": ["id-1"]},
     ]
     upload = client.post(
         "/api/benchmark",
@@ -337,6 +337,65 @@ def test_benchmark_run_counts_relevance_and_tokens(api):
     assert metrics["avg_tokens_per_query"] == 15.0
     assert run["results"][0]["relevant_event_ids"] == ["id-1"]
     assert run["results"][0]["irrelevant_event_ids"] == ["id-2"]
+
+
+def test_benchmark_csv_export_after_run(api):
+    server, client, _ = api
+
+    class StubPipeline:
+        def run(self, query, history=None, top_k=5, usage=None, profile=None):
+            if usage is not None:
+                usage.llm_calls += 1
+                usage.prompt_tokens += 10
+                usage.total_tokens += 10
+            return {
+                "response": {"text": "отчёт", "events": ["id-1"], "intent_detected": True},
+                "token_usage": usage.to_dict() if usage else None,
+            }
+
+    server.rag_pipelines["naive"] = StubPipeline()
+
+    benchmark = [{"query": "запрос 1", "expected_event_ids": ["id-1"]}]
+    upload = client.post(
+        "/api/benchmark",
+        files={
+            "file": (
+                "bench.json",
+                json.dumps(benchmark, ensure_ascii=False).encode("utf-8"),
+                "application/json",
+            )
+        },
+    )
+    assert upload.status_code == 200
+
+    # No run results yet.
+    assert client.get("/api/benchmark/csv").status_code == 409
+
+    client.post("/api/benchmark/run", json={"rag_type": "naive"})
+    run = None
+    for _ in range(100):
+        run = client.get("/api/benchmark/run").json()
+        if run["status"] != "running":
+            break
+        time.sleep(0.05)
+
+    assert run["status"] == "completed"
+
+    csv_response = client.get("/api/benchmark/csv")
+    assert csv_response.status_code == 200
+    assert "text/csv" in csv_response.headers["content-type"]
+    assert csv_response.headers.get("content-disposition", "").startswith("attachment;")
+
+    text = csv_response.text
+    assert text.startswith("\ufeffrag_type,index,query,")
+    assert text.startswith(
+        "\ufeffrag_type,index,query,expected_event_ids,excluded_event_ids,predicted_event_ids,"
+    )
+    assert "naive,1,запрос 1" in text
+    assert "id-1" in text
+    # tokens: total 10, prompt 10, completion 0, embedding 0, llm_calls 1, embedding 0
+    assert "10,10,0,0,1,0" in text
+    assert "отчёт" in text
 
 
 def test_profile_get_and_put(api):
@@ -402,6 +461,106 @@ def test_chat_answer_contains_event_cards(api):
     # Cards are reconstructed from stored event ids on reload.
     reloaded = client.get(f"/api/chats/{session_id}").json()
     assert reloaded["messages"][-1]["events"][0]["title"] == "Посадка деревьев"
+
+
+def test_benchmark_store_cards_feedback_and_download(api):
+    server, client, _ = api
+
+    created_event = client.post("/api/events", json=_event_payload(title="Эко-суббота"))
+    assert created_event.status_code == 201
+    event_id = created_event.json()["id"]
+
+    class StubPipeline:
+        def run(self, query, history=None, top_k=5, usage=None, profile=None):
+            if usage is not None:
+                usage.llm_calls += 1
+                usage.total_tokens += 3
+            return {
+                "response": {"text": "ok", "events": [event_id], "intent_detected": True},
+                "token_usage": usage.to_dict() if usage else None,
+            }
+
+    server.rag_pipelines["naive"] = StubPipeline()
+
+    benchmark = [{"query": "q1", "expected_event_ids": [], "excluded_event_ids": []}]
+    upload = client.post(
+        "/api/benchmarks",
+        files={
+            "file": (
+                "bench.json",
+                json.dumps(benchmark, ensure_ascii=False).encode("utf-8"),
+                "application/json",
+            )
+        },
+        data={"name": "Мой бенчмарк"},
+    )
+    assert upload.status_code == 201
+    benchmark_id = upload.json()["id"]
+
+    listed = client.get("/api/benchmarks").json()
+    assert len(listed) == 1
+    assert listed[0]["name"] == "Мой бенчмарк"
+    assert listed[0]["active"] is True
+
+    client.post("/api/benchmark/run", json={"rag_type": "naive"})
+    run = None
+    for _ in range(100):
+        run = client.get("/api/benchmark/run").json()
+        if run["status"] != "running":
+            break
+        time.sleep(0.05)
+    assert run["status"] == "completed"
+    card = run["results"][0]["events"][0]
+    assert card["id"] == event_id
+    assert card["title"] == "Эко-суббота"
+    assert card["verdict"] == "unknown"
+
+    liked = client.post(
+        f"/api/benchmarks/{benchmark_id}/feedback",
+        json={"case_index": 1, "event_id": event_id, "label": "like"},
+    )
+    assert liked.status_code == 200
+    assert event_id in liked.json()["case"]["expected_event_ids"]
+
+    run_after_like = client.get("/api/benchmark/run").json()
+    assert run_after_like["results"][0]["events"][0]["verdict"] == "relevant"
+    assert run_after_like["results"][0]["relevant_event_ids"] == [event_id]
+    assert run_after_like["metrics"]["micro_precision"] == 1.0
+
+    download = client.get(f"/api/benchmarks/{benchmark_id}/download")
+    assert download.status_code == 200
+    assert download.json()[0]["expected_event_ids"] == [event_id]
+
+    disliked = client.post(
+        f"/api/benchmarks/{benchmark_id}/feedback",
+        json={"case_index": 1, "event_id": event_id, "label": "dislike"},
+    )
+    assert disliked.status_code == 200
+    assert disliked.json()["case"]["expected_event_ids"] == []
+    assert disliked.json()["case"]["excluded_event_ids"] == [event_id]
+
+    # Multiple benchmarks: create second, select first, delete second
+    second = client.post(
+        "/api/benchmarks",
+        files={
+            "file": (
+                "second.json",
+                json.dumps([{"query": "q2"}], ensure_ascii=False).encode("utf-8"),
+                "application/json",
+            )
+        },
+        data={"name": "Второй"},
+    )
+    assert second.status_code == 201
+    second_id = second.json()["id"]
+    assert len(client.get("/api/benchmarks").json()) == 2
+
+    select = client.post(f"/api/benchmarks/{benchmark_id}/select")
+    assert select.status_code == 200
+    assert client.get("/api/benchmark").json()["id"] == benchmark_id
+
+    assert client.delete(f"/api/benchmarks/{second_id}").status_code == 200
+    assert len(client.get("/api/benchmarks").json()) == 1
 
 
 def test_startup_sync_only_missing_events(api):

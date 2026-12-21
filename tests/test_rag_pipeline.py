@@ -11,7 +11,7 @@ from rag_system.naive_pipeline import NaiveRagPipeline
 from rag_system.pipeline import RagPipeline
 from rag_system.query_rewriter import QueryRewriter
 from rag_system.response_generator import ResponseGenerator
-from rag_system.retriever import QdrantRetriever, Retriever
+from rag_system.retriever import QdrantRetriever, Retriever, SearchResult
 from shared.llm_client import TokenUsage
 
 
@@ -69,6 +69,43 @@ def test_analyze_intent_rewrites_any_exclusion():
 
     assert analysis.needs_query_rewrite is True
     assert analysis.rewrite_reason == "recommend_with_exclusions"
+
+
+def test_analyze_intent_respects_classifier_rewrite_decision():
+    intent = CompositeUserIntent(
+        is_in_scope=True,
+        target_entities=["event"],
+        constraints=IntentConstraints(has_exclusions=True),
+        needs_query_rewrite=True,
+        rewrite_reason="recommend_with_exclusions",
+    )
+    analysis = analyze_intent(intent)
+    assert analysis.needs_query_rewrite is True
+    assert analysis.rewrite_reason == "recommend_with_exclusions"
+    assert analysis.search_targets == ["events"]
+
+    disabled = CompositeUserIntent(
+        is_in_scope=True,
+        target_entities=["event"],
+        constraints=IntentConstraints(has_exclusions=True),
+        needs_query_rewrite=False,
+        rewrite_reason="",
+    )
+    disabled_analysis = analyze_intent(disabled)
+    assert disabled_analysis.needs_query_rewrite is False
+    assert disabled_analysis.rewrite_reason == ""
+
+
+def test_analyze_intent_carries_filters_and_defaults_events():
+    intent = CompositeUserIntent(
+        is_in_scope=True,
+        filters={"tags": ["tag_eco_1", "tag_don_1"]},
+    )
+
+    analysis = analyze_intent(intent)
+
+    assert analysis.search_targets == ["events"]
+    assert analysis.filters.tags == ["tag_eco_1", "tag_don_1"]
 
 
 def test_query_rewriter_prompt_uses_profile_and_exclusions(monkeypatch):
@@ -220,3 +257,99 @@ def test_naive_pipeline_flow_and_token_usage():
     assert query == "найди мероприятия"
     assert len(docs) == 1 and docs[0]["event_id"] == "e1"
     assert entities == [] and actions == []
+
+
+class CaptureRetriever:
+    def __init__(self, responder=None):
+        self.calls = []
+        self._responder = responder or (
+            lambda targets, filters: [
+                SearchResult(
+                    store_name=targets[0],
+                    documents=[{"event_id": "e1", "title": "Событие"}],
+                    query="q",
+                )
+            ]
+            if "events" in targets
+            else []
+        )
+        self.search_results = []
+
+    def search(self, query_vector, query_text, targets, top_k=5, filters=None):
+        self.calls.append({"targets": list(targets), "filters": filters})
+        return self._responder(targets, filters)
+
+
+def test_modular_pipeline_passes_intent_filters_to_retriever():
+    class FilterClassifier:
+        def classify(self, query, history=None, usage=None):
+            intent = CompositeUserIntent(
+                is_in_scope=True,
+                target_entities=["event"],
+                action_types=["recommend"],
+                needs_query_rewrite=False,
+                rewrite_reason="",
+                filters={"tags": ["tag_eco_1"]},
+            )
+            return IntentClassificationResult(intent=intent, raw_response="{}", model_name="fake")
+
+    retriever = CaptureRetriever()
+    pipeline = RagPipeline(
+        intent_classifier=FilterClassifier(),
+        embedding_client=FakeEmbeddingClient(),
+        vector_store=FakeVectorStore(),
+    )
+    pipeline.retriever = retriever
+    pipeline.generator = FakeGenerator()
+
+    result = pipeline.run("порекомендуй эко-мероприятие")
+
+    assert retriever.calls[0]["targets"] == ["events"]
+    assert retriever.calls[0]["filters"] == {"tags": ["tag_eco_1"]}
+    assert result["analysis"]["filters"] == {"tags": ["tag_eco_1"]}
+    assert result["search_results"][0]["count"] == 1
+
+
+def test_modular_pipeline_falls_back_to_events_when_targets_empty():
+    class ArticleClassifier:
+        def classify(self, query, history=None, usage=None):
+            intent = CompositeUserIntent(
+                is_in_scope=True,
+                target_entities=["article"],
+                action_types=["recommend"],
+                needs_query_rewrite=False,
+                rewrite_reason="",
+            )
+            return IntentClassificationResult(intent=intent, raw_response="{}", model_name="fake")
+
+    retriever = CaptureRetriever()
+    pipeline = RagPipeline(
+        intent_classifier=ArticleClassifier(),
+        embedding_client=FakeEmbeddingClient(),
+        vector_store=FakeVectorStore(),
+    )
+    pipeline.retriever = retriever
+    pipeline.generator = FakeGenerator()
+
+    result = pipeline.run("где сдать батарейки?")
+
+    assert [call["targets"] for call in retriever.calls] == [["articles"], ["events"]]
+    assert result["search_results"][0]["store"] == "events"
+    assert result["search_results"][0]["count"] == 1
+
+
+def test_qdrant_retriever_passes_filters_to_vector_store():
+    class FilterAwareVectorStore:
+        def __init__(self):
+            self.filters = "unset"
+
+        def search(self, query_vector, top_k=5, filters=None):
+            self.filters = filters
+            return []
+
+    vector_store = FilterAwareVectorStore()
+    retriever = QdrantRetriever(vector_store=vector_store)
+
+    retriever.search([0.1], "q", top_k=2, filters={"tags": ["tag_eco_1"]})
+
+    assert vector_store.filters == {"tags": ["tag_eco_1"]}

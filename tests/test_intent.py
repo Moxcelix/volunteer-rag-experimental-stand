@@ -125,3 +125,42 @@ class TestCompositeUserIntent:
                 is_in_scope=True,
                 target_entities=["invalid_entity"],
             )
+
+
+def test_rewrite_decision_and_filters_fields():
+    intent = CompositeUserIntent(
+        is_in_scope=True,
+        target_entities=["event"],
+        needs_query_rewrite=True,
+        rewrite_reason="recommend_with_exclusions",
+        filters={"tags": ["tag_eco_1", "tag_eco_1", "bad_tag", "tag_don_1"]},
+    )
+
+    assert intent.needs_query_rewrite is True
+    assert intent.rewrite_reason == "recommend_with_exclusions"
+    assert intent.filters.tags == ["tag_eco_1", "tag_don_1"]
+
+    data = intent.to_dict()
+    assert data["needs_query_rewrite"] is True
+    assert data["rewrite_reason"] == "recommend_with_exclusions"
+    assert data["filters"]["tags"] == ["tag_eco_1", "tag_don_1"]
+
+
+def test_filters_accept_plain_list_and_reason_normalization():
+    intent = CompositeUserIntent(
+        is_in_scope=True,
+        filters=["tag_evn_1"],
+        needs_query_rewrite="true",
+        rewrite_reason="unknown_reason",
+    )
+
+    assert intent.filters.tags == ["tag_evn_1"]
+    assert intent.needs_query_rewrite is True
+    assert intent.rewrite_reason == ""
+
+
+def test_legacy_rewrite_fields_are_optional():
+    intent = CompositeUserIntent(is_in_scope=True, target_entities=["event"])
+    assert intent.needs_query_rewrite is None
+    assert intent.rewrite_reason == ""
+    assert intent.filters.tags == []

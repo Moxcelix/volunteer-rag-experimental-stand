@@ -110,15 +110,44 @@ class RagPipeline(BaseRagPipeline):
 
         # Step 4: Retrieve from stores
         search_results: List[SearchResult] = []
-        if analysis.search_targets and self.embedding_client:
+        targets = list(analysis.search_targets)
+        filters = {"tags": list(analysis.filters.tags)} if analysis.filters.tags else None
+        if targets and self.embedding_client:
             query_vector = self.embedding_client.embed(rewritten_query, usage=tracker)
             if query_vector:
-                search_results = self.retriever.search(
-                    query_vector=query_vector,
-                    query_text=rewritten_query,
-                    targets=analysis.search_targets,
-                    top_k=top_k,
+                search_results = self._search_with_vector(
+                    query_vector,
+                    rewritten_query,
+                    targets,
+                    top_k,
+                    filters,
                 )
+                if filters and not any(sr.documents for sr in search_results):
+                    logger.info("Filtered retrieval returned no documents, retrying without tag filter")
+                    search_results = self._search_with_vector(
+                        query_vector,
+                        rewritten_query,
+                        targets,
+                        top_k,
+                        None,
+                    )
+                if not any(sr.documents for sr in search_results) and "events" not in targets:
+                    logger.info("Retrieval returned no documents for %s, retrying events", targets)
+                    search_results = self._search_with_vector(
+                        query_vector,
+                        rewritten_query,
+                        ["events"],
+                        top_k,
+                        filters,
+                    )
+                    if filters and not any(sr.documents for sr in search_results):
+                        search_results = self._search_with_vector(
+                            query_vector,
+                            rewritten_query,
+                            ["events"],
+                            top_k,
+                            None,
+                        )
             else:
                 logger.warning("Embedding failed, skipping retrieval")
         else:
@@ -147,6 +176,8 @@ class RagPipeline(BaseRagPipeline):
                 "needs_query_rewrite": analysis.needs_query_rewrite,
                 "rewrite_reason": analysis.rewrite_reason,
                 "search_targets": analysis.search_targets,
+                "filters": {"tags": list(analysis.filters.tags)},
+                "retrieval_strategy": analysis.retrieval_strategy,
                 "is_oos": analysis.is_oos,
             },
             "rewritten_query": rewritten_query,
@@ -161,3 +192,20 @@ class RagPipeline(BaseRagPipeline):
             "response": response,
             "token_usage": tracker.to_dict(),
         }
+
+    def _search_with_vector(
+        self,
+        query_vector: List[float],
+        query_text: str,
+        targets: List[str],
+        top_k: int,
+        filters: Optional[Dict[str, Any]],
+    ) -> List[SearchResult]:
+        """Run retriever for the given targets and optional metadata filters."""
+        return self.retriever.search(
+            query_vector=query_vector,
+            query_text=query_text,
+            targets=targets,
+            top_k=top_k,
+            filters=filters,
+        )

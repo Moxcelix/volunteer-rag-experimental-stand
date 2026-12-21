@@ -428,6 +428,22 @@ UI заполняет `#chatRagType`/`#benchRagType` и дефолт — `modula
 - `metrics` до завершения — `null`, после — `compute_metrics`.
 - `results` — частичные во время прогона; после — полный список.
 
+### `GET /api/benchmark/csv` — скачать отчёт CSV
+
+Экспортирует текущие строки прогона из `BenchmarkRunner.run_snapshot()` (`results`) в CSV (`text/csv; charset=utf-8`),
+с UTF-8 BOM и `Content-Disposition: attachment; filename="benchmark_report.csv"`.
+
+Колонки:
+
+```
+rag_type,index,query,expected_event_ids,predicted_event_ids,relevant_event_ids,irrelevant_event_ids,
+total_tokens,prompt_tokens,completion_tokens,embedding_tokens,llm_calls,embedding_calls,answer,error
+```
+
+- списки id соединяются через `|` (ответ/ошибка CSV-экранируются стандартным writer);
+- ответ по умолчанию `409 {"detail": "No benchmark results to export"}`, пока `results` пуст (до первого прогона);
+- `rag_type` берётся из снимка прогона (может быть `null` при `idle`/пустом — но в `409`-ветке не достигается).
+
 Поле строки результата:
 
 | Поле | Тип | Смысл |

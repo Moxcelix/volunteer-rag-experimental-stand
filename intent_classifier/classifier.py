@@ -16,7 +16,9 @@ from shared.llm_client import (
 )
 from shared.text_utils import format_dialogue_history, strip_code_fences
 
+from .features import extract_intent_features
 from .intent import CompositeUserIntent, IntentClassificationResult
+from .resolver import resolve_intent
 
 logger = logging.getLogger(__name__)
 
@@ -25,24 +27,39 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 CLASSIFICATION_SYSTEM_PROMPT = """\
-Правила заполнения полей:
-- is_in_scope: - is_in_scope = true ТОЛЬКО если пользователь хочет найти, изучить, получить рекомендацию или подать заявку на реальные сущности волонтёрской платформы (мероприятия, проекты, статьи, свой профиль/статистику). 
-- is_in_scope = false во всех остальных случаях, ДАЖЕ если в запросе упоминаются слова волонтёр , волонтёрство или добровольчество (например: просьба написать код, текст, стих, перевести, решить задачу, поговорить на общие темы).
-- target_entities: какие сущности из базы знаний нужны для ответа.
-Алгоритм выбора target_entities (можно выбрать несколько):
-  - ["article"] — вопросы, сфокусированные на процессе, инструкции или общем правиле. Ключевой вопрос пользователя: «Как сделать?», «Каков порядок действий?», «Какие правила?». Сюда относятся запросы на инструкцию по записи, подаче заявки, регистрации, даже если они связаны с событиями.
-  - ["event"] — вопросы, сфокусированные на поиске, рекомендациях или деталях конкретного мероприятия(-ий). Ключевой вопрос пользователя: «Что/где/когда происходит?», «Порекомендуй», «Какие есть».
-  - ["project"] — поиск проектов/фондов.
-  - ["user_profile"] — данные профиля, часы, статус заявок.
-  Может быть пустым списком [], если is_in_scope = false.
-- action_types: коммуникативная цель. Допустимые значения: "recommend", "list_browse", "explain_details", "register_apply". Может быть пустым списком [].
-- constraints.has_explicit_filters: есть ли явные фильтры (дата, город, возраст и т.п.).
-- constraints.has_exclusions: есть ли отрицания/исключения (кроме, без, не хочу и т.п.).
-- constraints.has_implicit_preferences: есть ли неявные интересы, которые нужно вывести из контекста.
-- context_dependencies.requires_dialogue_history: нужно ли смотреть историю диалога (анафора, ссылка на прошлое).
-- context_dependencies.requires_user_profile: true для личных данных профиля или запросов на рекомендацию ("порекомендуй", "подбери", "что мне подойдёт").
+Ты — классификатор запросов волонтёрской платформы. Сейчас база знаний — ВОЛОНТЁРСКИЕ МЕРОПРИЯТИЯ.
+Это fallback для неоднозначных запросов. Верни ТОЛЬКО валидный JSON, без markdown-обёрток и пояснений:
+{
+  "is_in_scope": true,
+  "target_entities": ["event"],
+  "action_types": ["recommend"],
+  "needs_query_rewrite": false,
+  "rewrite_reason": "",
+  "retrieval_strategy": "naive",
+  "filters": {"tags": []}
+}
 
-Верни ТОЛЬКО валидный JSON, без markdown-обёрток, без пояснений.
+Правила:
+- is_in_scope: true для запросов про волонтёрские мероприятия/проекты/статьи/профиль;
+  false для «напиши код/стих/текст», перевода, решения задач, общих разговоров.
+- target_entities: ["event"] по умолчанию; ["article"] только для явных вопросов «как оформить/правила/порядок»;
+  ["project"] для проектов/фондов; ["user_profile"] для профиля; [] для OOS.
+- action_types: "recommend", "list_browse", "explain_details", "register_apply".
+- needs_query_rewrite: true если запрос нужно переписать перед поиском:
+  * исключения/отрицания («кроме», «без», «не хочу», «не подходит») → rewrite_reason="recommend_with_exclusions";
+  * неявные предпочтения из профиля/контекста → "implicit_preferences";
+  * анафора/нужна история → "dialogue_history_required";
+  иначе false и "".
+- rewrite_reason: "", "implicit_preferences", "recommend_with_exclusions", "dialogue_history_required".
+- retrieval_strategy: "query_rewrite" если needs_query_rewrite=true; иначе "hyde" для размытых/общих запросов
+  без явного направления (например, «посоветуй что-нибудь интересное»); "naive" для прямых запросов с явной темой/направлением.
+- filters: {"tags": [...]} — только явные направления из запроса:
+  tag_eco_1: эко/экология/природа/уборка/посадка/переработка/мусор/батарейки/макулатура;
+  tag_soc_1: социальное/помощь людям, детям, пожилым, семьям, животным/приюты;
+  tag_evn_1: событийное/фестиваль/концерт/праздник/спорт/забег/лагерь/ярмарка/пикник;
+  tag_int_1: интеллектуальное/обучение/курс/лекция/программирование/робототехника/математика/карьера/финансы;
+  tag_don_1: донорство/сдать кровь/донор.
+  Если явного направления нет — [].
 """
 
 CLASSIFICATION_USER_TEMPLATE = """\
@@ -62,9 +79,11 @@ class GigaChatIntentClassifier:
         model_name: str = DEFAULT_CHAT_MODEL,
         access_token: str | None = None,
         temperature: float = 0.0,
+        use_llm_fallback: bool = True,
     ) -> None:
         self.model_name = model_name
         self.temperature = temperature
+        self.use_llm_fallback = use_llm_fallback
         self._client = build_cloud_client(
             access_token,
             component="Intent classification",
@@ -96,7 +115,8 @@ class GigaChatIntentClassifier:
         usage: Optional[TokenUsage] = None,
     ) -> IntentClassificationResult:
         """
-        Classify user intent for a single query (optionally with history).
+        Classify user intent: deterministic rules first, LLM fallback only when
+        rules have no confident signal.
 
         Args:
             query: Current user message.
@@ -106,41 +126,57 @@ class GigaChatIntentClassifier:
         Returns:
             IntentClassificationResult with parsed intent.
         """
-        user_message = self._build_user_message(query, history)
+        features = extract_intent_features(query, history)
+        rules_intent = resolve_intent(features)
 
-        if self._client is None:
-            # Mock mode — return a default intent without calling API
-            logger.info("Mock mode: returning default intent for query: %s", query)
+        if (
+            self._client is None
+            or not self.use_llm_fallback
+            or not features.needs_llm_fallback
+        ):
+            logger.info(
+                "Rules-first intent: in_scope=%s rewrite=%s (%s) tags=%s fallback=%s",
+                rules_intent.is_in_scope,
+                rules_intent.needs_query_rewrite,
+                rules_intent.rewrite_reason,
+                rules_intent.filters.tags,
+                features.needs_llm_fallback,
+            )
             return IntentClassificationResult(
-                intent=CompositeUserIntent(
-                    is_in_scope=False,
-                    target_entities=[],
-                    action_types=[],
-                ),
-                raw_response="{}",
+                intent=rules_intent,
+                raw_response="",
                 model_name=self.model_name,
             )
 
+        # Ambiguous query: ask LLM with a small flat schema, fall back to rules
+        # on any API / JSON failure instead of failing the whole request.
         try:
+            user_message = self._build_user_message(query, history)
             raw_response = chat_completion(
                 self._client,
                 model=self.model_name,
                 system_prompt=CLASSIFICATION_SYSTEM_PROMPT,
                 user_prompt=user_message,
                 temperature=self.temperature,
-                max_tokens=2500,
+                max_tokens=800,
                 usage=usage,
             )
+            logger.info("GigaChat fallback raw response: %s", raw_response)
+            intent = self._parse_response(raw_response)
+            return IntentClassificationResult(
+                intent=intent,
+                raw_response=raw_response,
+                model_name=self.model_name,
+            )
         except Exception:
-            logger.exception("Intent classification failed")
-            raise
-
-        logger.info("GigaChat raw response: %s", raw_response)
-        return IntentClassificationResult(
-            intent=self._parse_response(raw_response),
-            raw_response=raw_response,
-            model_name=self.model_name,
-        )
+            logger.exception(
+                "LLM fallback classification failed, using rule-based intent"
+            )
+            return IntentClassificationResult(
+                intent=rules_intent,
+                raw_response="",
+                model_name=self.model_name,
+            )
 
     def classify_batch(
         self,

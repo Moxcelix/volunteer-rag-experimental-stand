@@ -10,8 +10,13 @@ RAG_TYPE_INFO = [
     },
     {
         "id": "modular",
-        "title": "Modular RAG",
+        "title": "Modular RAG (v1)",
         "description": "Классификация намерения → анализ → rewrite → поиск → LLM",
+    },
+    {
+        "id": "modular_v2",
+        "title": "Modular RAG v2",
+        "description": "Классификация намерения → naive / HyDE / query-rewriting → поиск → LLM",
     },
 ]
 

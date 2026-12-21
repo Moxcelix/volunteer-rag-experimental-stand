@@ -19,17 +19,21 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Query, UploadFile, File
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Form
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from benchmark import (
     BENCHMARK_TEMPLATE,
+    Benchmark,
     BenchmarkError,
     BenchmarkRunner,
+    BenchmarkStore,
+    apply_case_feedback,
+    benchmark_results_to_csv,
     parse_benchmark_cases,
 )
 from chat_store.models import ChatMessage, ChatSession
@@ -41,6 +45,7 @@ from event_store.vector_store import QdrantVectorStore
 from profile_store import ProfileStore, UserProfile
 from rag_system.naive_pipeline import NaiveRagPipeline
 from rag_system.pipeline import RagPipeline
+from rag_system.pipeline_v2 import RagPipelineV2
 from rag_system.registry import RAG_TYPE_INFO
 from shared.llm_client import TokenUsage
 
@@ -72,6 +77,13 @@ rag_pipelines = {
         embedding_client=embedding_client,
         vector_store=vector_db,
     ),
+    "modular_v2": RagPipelineV2(
+        api_key=os.getenv("CLOUD_API_KEY"),
+        qdrant_url=os.getenv("QDRANT_URL"),
+        event_store=store,
+        embedding_client=embedding_client,
+        vector_store=vector_db,
+    ),
     "naive": NaiveRagPipeline(
         api_key=os.getenv("CLOUD_API_KEY"),
         qdrant_url=os.getenv("QDRANT_URL"),
@@ -80,14 +92,28 @@ rag_pipelines = {
     ),
 }
 
-# Backward-compatible alias for the default (modular) pipeline
+# Backward-compatible alias
 rag_pipeline = rag_pipelines["modular"]
+
+# Persistent benchmark store and runner
+benchmark_store = BenchmarkStore(
+    data_path=os.path.join(data_dir, "benchmarks_data.json"),
+    state_path=os.path.join(data_dir, "benchmark_state.json"),
+)
 
 # Benchmark runner — uses the same pipeline instances and the current user profile
 benchmark_runner = BenchmarkRunner(
     rag_pipelines,
     profile_provider=profile_store.prompt_profile,
 )
+
+_active_benchmark = benchmark_store.get_active()
+if _active_benchmark is not None:
+    benchmark_runner.load(
+        _active_benchmark.cases,
+        name=_active_benchmark.name,
+        benchmark_id=_active_benchmark.id,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -486,28 +512,27 @@ def update_profile(body: ProfileUpdate):
 # ---------------------------------------------------------------------------
 
 class BenchmarkRunRequest(BaseModel):
-    rag_type: str = Field(default="modular")
+    rag_type: str = Field(default="modular_v2")
 
 
-@app.get("/api/rag-types", response_model=List[dict])
-def list_rag_types():
-    """List selectable RAG pipelines (naive, modular, ...)."""
-    return RAG_TYPE_INFO
+class BenchmarkFeedbackRequest(BaseModel):
+    case_index: int = Field(ge=1)
+    event_id: str = Field(min_length=1)
+    label: Literal["like", "dislike"]
 
 
-@app.get("/api/benchmark/template")
-def download_benchmark_template():
-    """Download a JSON template for the benchmark dataset."""
-    return JSONResponse(content=BENCHMARK_TEMPLATE)
+def _benchmark_summary(benchmark: Benchmark) -> dict:
+    return {
+        "id": benchmark.id,
+        "name": benchmark.name,
+        "total": len(benchmark.cases),
+        "created_at": benchmark.created_at.isoformat(),
+        "updated_at": benchmark.updated_at.isoformat(),
+        "active": benchmark.id == benchmark_store.get_active_id(),
+    }
 
 
-@app.post("/api/benchmark", response_model=dict)
-def upload_benchmark(file: UploadFile = File(...)):
-    """
-    Upload a benchmark JSON file.
-
-    Expected format: array of {"query": str, "expected_event_ids": [str]}.
-    """
+def _read_benchmark_upload(file: UploadFile, name: Optional[str]):
     try:
         content = file.file.read()
         data = json.loads(content.decode("utf-8"))
@@ -529,22 +554,215 @@ def upload_benchmark(file: UploadFile = File(...)):
     if not cases:
         raise HTTPException(status_code=422, detail="Benchmark must contain at least one case")
 
+    bench_name = (name or file.filename or "benchmark").strip()[:200] or "benchmark"
+    return bench_name, cases
+
+
+def _ensure_benchmark_idle() -> None:
+    if benchmark_runner.run_snapshot()["status"] == "running":
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot modify benchmark selection while a run is in progress",
+        )
+
+
+def _create_benchmark(file: UploadFile, name: Optional[str]) -> Benchmark:
+    _ensure_benchmark_idle()
+    bench_name, cases = _read_benchmark_upload(file, name)
+    return benchmark_store.create_benchmark(bench_name, cases)
+
+
+def _activate_benchmark(benchmark: Benchmark) -> dict:
+    _ensure_benchmark_idle()
+    if benchmark_store.set_active(benchmark.id) is None:
+        raise HTTPException(status_code=404, detail="Benchmark not found")
     try:
-        return benchmark_runner.load(cases, name=file.filename)
+        snapshot = benchmark_runner.load(
+            benchmark.cases,
+            name=benchmark.name,
+            benchmark_id=benchmark.id,
+        )
     except BenchmarkError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    return {**snapshot, "active": True}
+
+
+def _benchmark_download_response(benchmark: Benchmark) -> JSONResponse:
+    payload = [case.model_dump() for case in benchmark.cases]
+    filename = f"benchmark_{benchmark.id[:8]}.json"
+    return JSONResponse(
+        content=payload,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/rag-types", response_model=List[dict])
+def list_rag_types():
+    """List selectable RAG pipelines (naive, modular, modular_v2)."""
+    return RAG_TYPE_INFO
+
+
+@app.get("/api/benchmark/template")
+def download_benchmark_template():
+    """Download a JSON template for the benchmark dataset."""
+    return JSONResponse(content=BENCHMARK_TEMPLATE)
+
+
+@app.get("/api/benchmarks", response_model=List[dict])
+def list_benchmarks():
+    """List all stored benchmarks (with active flag)."""
+    return [_benchmark_summary(item) for item in benchmark_store.list_benchmarks()]
+
+
+@app.post("/api/benchmarks", response_model=dict, status_code=201)
+def create_benchmark(file: UploadFile = File(...), name: Optional[str] = Form(None)):
+    """Create a new persistent benchmark from a JSON file and make it active."""
+    benchmark = _create_benchmark(file, name)
+    return _activate_benchmark(benchmark)
+
+
+@app.get("/api/benchmarks/{benchmark_id}", response_model=dict)
+def get_benchmark_by_id(benchmark_id: str):
+    """Return a stored benchmark with all cases."""
+    benchmark = benchmark_store.get_benchmark(benchmark_id)
+    if benchmark is None:
+        raise HTTPException(status_code=404, detail="Benchmark not found")
+    data = _benchmark_summary(benchmark)
+    data["cases"] = [case.model_dump() for case in benchmark.cases]
+    return data
+
+
+@app.post("/api/benchmarks/{benchmark_id}/select", response_model=dict)
+def select_benchmark(benchmark_id: str):
+    """Select a stored benchmark as active (loads it into the runner)."""
+    benchmark = benchmark_store.get_benchmark(benchmark_id)
+    if benchmark is None:
+        raise HTTPException(status_code=404, detail="Benchmark not found")
+    return _activate_benchmark(benchmark)
+
+
+@app.delete("/api/benchmarks/{benchmark_id}", response_model=dict)
+def delete_benchmark(benchmark_id: str):
+    """Delete a stored benchmark; clears active benchmark if needed."""
+    benchmark = benchmark_store.get_benchmark(benchmark_id)
+    if benchmark is None:
+        raise HTTPException(status_code=404, detail="Benchmark not found")
+    was_active = benchmark_store.get_active_id() == benchmark_id
+    if was_active:
+        _ensure_benchmark_idle()
+    benchmark_store.delete_benchmark(benchmark_id)
+    if was_active:
+        try:
+            benchmark_runner.load([], name=None, benchmark_id=None)
+        except BenchmarkError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    return {"message": "Benchmark deleted", "id": benchmark_id}
+
+
+@app.get("/api/benchmark/download")
+def download_active_benchmark():
+    """Download the active benchmark dataset (corrected with feedback)."""
+    benchmark = benchmark_store.get_active()
+    if benchmark is None:
+        raise HTTPException(status_code=404, detail="Benchmark not loaded")
+    return _benchmark_download_response(benchmark)
+
+
+@app.get("/api/benchmarks/{benchmark_id}/download")
+def download_benchmark_by_id(benchmark_id: str):
+    """Download a stored benchmark dataset JSON (upload-compatible format)."""
+    benchmark = benchmark_store.get_benchmark(benchmark_id)
+    if benchmark is None:
+        raise HTTPException(status_code=404, detail="Benchmark not found")
+    return _benchmark_download_response(benchmark)
+
+
+@app.post("/api/benchmarks/{benchmark_id}/feedback", response_model=dict)
+def benchmark_feedback(benchmark_id: str, body: BenchmarkFeedbackRequest):
+    """Like/dislike an event card for a benchmark case.
+
+    like -> add event id to expected_event_ids; dislike -> to excluded_event_ids.
+    """
+    benchmark = benchmark_store.get_benchmark(benchmark_id)
+    if benchmark is None:
+        raise HTTPException(status_code=404, detail="Benchmark not found")
+    if not (1 <= body.case_index <= len(benchmark.cases)):
+        raise HTTPException(status_code=422, detail="case_index out of range")
+
+    active_id = benchmark_store.get_active_id()
+    if active_id == benchmark_id and benchmark_runner.run_snapshot()["status"] == "running":
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot update benchmark while a run is in progress",
+        )
+
+    cases = list(benchmark.cases)
+    try:
+        cases[body.case_index - 1] = apply_case_feedback(
+            cases[body.case_index - 1],
+            body.event_id,
+            body.label,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    updated = benchmark_store.update_cases(benchmark_id, cases)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Benchmark not found")
+
+    if active_id == benchmark_id:
+        try:
+            benchmark_runner.update_cases(
+                updated.cases,
+                name=updated.name,
+                benchmark_id=updated.id,
+            )
+        except BenchmarkError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+    return {
+        "benchmark_id": benchmark_id,
+        "case_index": body.case_index,
+        "case": updated.cases[body.case_index - 1].model_dump(),
+    }
+
+
+@app.post("/api/benchmark", response_model=dict)
+def upload_benchmark(file: UploadFile = File(...), name: Optional[str] = Form(None)):
+    """Create a benchmark from JSON and activate it (backward-compatible endpoint)."""
+    benchmark = _create_benchmark(file, name)
+    return _activate_benchmark(benchmark)
 
 
 @app.get("/api/benchmark", response_model=dict)
 def get_benchmark():
-    """Return the currently loaded benchmark dataset."""
+    """Return the currently active benchmark dataset."""
     return benchmark_runner.benchmark_snapshot()
 
 
 @app.get("/api/benchmark/run", response_model=dict)
 def get_benchmark_run():
-    """Return benchmark run progress, metrics and per-row results."""
-    return benchmark_runner.run_snapshot()
+    """Return benchmark run progress, metrics and per-row results with event cards."""
+    return _enrich_run_snapshot(benchmark_runner.run_snapshot())
+
+
+@app.get("/api/benchmark/csv")
+def download_benchmark_csv():
+    """Download current benchmark run results as a CSV report.
+
+    Disabled (409) until at least one benchmark row is available after a run.
+    """
+    snapshot = benchmark_runner.run_snapshot()
+    results = snapshot.get("results") or []
+    if not results:
+        raise HTTPException(status_code=409, detail="No benchmark results to export")
+
+    csv_text = benchmark_results_to_csv(results, snapshot.get("rag_type"))
+    return Response(
+        content="\ufeff" + csv_text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="benchmark_report.csv"'},
+    )
 
 
 @app.post("/api/benchmark/run", response_model=dict)
@@ -565,7 +783,7 @@ def start_benchmark_run(body: BenchmarkRunRequest):
 class ChatMessageRequest(BaseModel):
     session_id: Optional[str] = None
     content: str
-    rag_type: str = "modular"
+    rag_type: str = "modular_v2"
 
 
 class ChatMessageResponse(BaseModel):
@@ -598,28 +816,68 @@ def _event_card(event: Event) -> dict:
     }
 
 
+def _missing_event_card(event_id: str) -> dict:
+    return {
+        "id": event_id,
+        "title": "Мероприятие недоступно",
+        "description": "",
+        "date_time": None,
+        "location": "",
+        "hours": 0,
+        "participation_limit": 0,
+        "participation_count": 0,
+        "tags": [],
+        "deleted": True,
+    }
+
+
+def _event_card_or_stub(event_id: str) -> dict:
+    event = store.get(event_id)
+    if event is not None:
+        return _event_card(event)
+    return _missing_event_card(event_id)
+
+
+def _benchmark_event_card(
+    event_id: str,
+    expected_set: set,
+    excluded_set: set,
+) -> dict:
+    card = _event_card_or_stub(event_id)
+    card["event_id"] = event_id
+    if event_id in expected_set:
+        verdict = "relevant"
+    elif event_id in excluded_set:
+        verdict = "irrelevant"
+    else:
+        verdict = "unknown"
+    card["verdict"] = verdict
+    card["in_expected"] = event_id in expected_set
+    card["in_excluded"] = event_id in excluded_set
+    return card
+
+
+def _enrich_run_snapshot(snapshot: dict) -> dict:
+    """Attach event cards (with current benchmark verdict) to predicted ids."""
+    enriched = dict(snapshot)
+    rows = []
+    for row in snapshot.get("results", []):
+        item = dict(row)
+        expected_set = set(item.get("expected_event_ids") or [])
+        excluded_set = set(item.get("excluded_event_ids") or [])
+        item["events"] = [
+            _benchmark_event_card(event_id, expected_set, excluded_set)
+            for event_id in (item.get("predicted_event_ids") or [])
+        ]
+        rows.append(item)
+    enriched["results"] = rows
+    return enriched
+
+
 def _chat_message_dict(message: ChatMessage) -> dict:
     """Serialize a chat message and enrich recommended event ids with card data."""
     data = message.to_dict()
-    cards = []
-    for event_id in message.event_ids:
-        event = store.get(event_id)
-        if event is not None:
-            cards.append(_event_card(event))
-        else:
-            cards.append({
-                "id": event_id,
-                "title": "Мероприятие недоступно",
-                "description": "",
-                "date_time": None,
-                "location": "",
-                "hours": 0,
-                "participation_limit": 0,
-                "participation_count": 0,
-                "tags": [],
-                "deleted": True,
-            })
-    data["events"] = cards
+    data["events"] = [_event_card_or_stub(event_id) for event_id in message.event_ids]
     return data
 
 

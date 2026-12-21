@@ -116,6 +116,32 @@ def test_qdrant_existing_ids_filters_known_points():
     assert store.existing_ids([]) == set()
 
 
+def test_qdrant_search_builds_match_any_filter_for_tag_list():
+    from event_store.vector_store import QdrantVectorStore
+
+    captured = {}
+
+    class StubClient:
+        def query_points(self, **kwargs):
+            captured.update(kwargs)
+            return type("Response", (), {"points": []})()
+
+    store = QdrantVectorStore.__new__(QdrantVectorStore)
+    store._client = StubClient()
+
+    store.search([0.1], top_k=3, filters={"tags": ["tag_eco_1", "tag_soc_1"]})
+
+    query_filter = captured["query_filter"]
+    assert query_filter is not None
+    assert len(query_filter.must) == 1
+    condition = query_filter.must[0]
+    assert condition.key == "tags"
+    assert list(condition.match.any) == ["tag_eco_1", "tag_soc_1"]
+
+    store.search([0.1], filters={"tags": []})
+    assert captured["query_filter"] is None
+
+
 def test_chat_session_from_dict_does_not_mutate_input():
     session = ChatSession()
     data = session.to_dict()

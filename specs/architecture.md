@@ -128,26 +128,29 @@ volunteer-rag-experimental-stand/
 │   └── storage.py                 # ProfileStore — один JSON-объект profile_data.json
 ├── intent_classifier/             # Классификатор намерения
 │   ├── intent.py                  # CompositeUserIntent и вложенные модели
-│   ├── classifier.py              # GigaChatIntentClassifier + промпты
+│   ├── features.py                # intent_features: правила/леммы (теги, исключения, анафора, OOS)
+│   ├── resolver.py                # IntentResolver: выводы из признаков в CompositeUserIntent
+│   ├── classifier.py              # GigaChatIntentClassifier: rules-first + LLM fallback
 │   ├── cli.py                     # CLI: single / batch
 │   └── __main__.py                # python -m intent_classifier
 ├── rag_system/                    # RAG-конвейер
 │   ├── base.py                    # BaseRagPipeline — общий интерфейс механизмов RAG
 │   ├── registry.py                # RAG_TYPE_INFO / RAG_TYPE_IDS — метаданные выбора RAG
-│   ├── pipeline.py                # RagPipeline — модульный оркестратор (intent → rewrite → search → LLM)
-│   ├── naive_pipeline.py          # NaiveRagPipeline — запрос → эмбеддинг → поиск → LLM
+│   ├── pipeline_v2.py             # RagPipelineV2 — модульный v2: naive / HyDE / rewrite
+│   ├── hyde.py                    # HyDEGenerator — гипотетический документ для поиска
 │   ├── intent_analyzer.py         # IntentAnalysis, analyze_intent
 │   ├── query_rewriter.py          # QueryRewriter
 │   ├── retriever.py               # Retriever, QdrantRetriever, MockStore, EventStoreRetriever
 │   ├── response_generator.py      # ResponseGenerator + промпты + fallback
 │   └── schemas.py                 # RagResponse (text, events, intent_detected)
 ├── benchmark/                     # Лаборатория бенчмарков
-│   ├── models.py                  # BenchmarkCase, BENCHMARK_TEMPLATE, parse_benchmark_cases
-│   ├── metrics.py                 # extract_event_ids, build_row, compute_metrics
-│   └── runner.py                  # BenchmarkRunner — фоновый прогон, прогресс, состояние
+│   ├── models.py                  # BenchmarkCase (expected+excluded), Benchmark, template
+│   ├── store.py                   # BenchmarkStore — персистентные бенчмарки + активный id
+│   ├── metrics.py                 # extract_event_ids, build_row, relabel_row, compute_metrics
+│   └── runner.py                  # BenchmarkRunner — фоновый прогон, прогресс, состояние, CSV
 ├── tests/                         # pytest: intent, classifier, shared, stores, RAG, benchmark, API-смоук
 ├── specs/                         # Спецификации (этот файл + intent-classifier.md)
-├── benchmark_example.json         # Пример заполненного бенчмарка: 100 запросов (id из тестового набора)
+├── benchmark_example.json         # Пример: 25 запросов с expected/excluded id
 ├── Dockerfile
 ├── docker-compose.yml
 ├── pyproject.toml
@@ -294,12 +297,23 @@ sequenceDiagram
 
 **Шаг 1. Классификация намерения — `GigaChatIntentClassifier.classify`**
 
-- Вход: `query: str`, `history: Sequence[tuple[str, str]] | None`.
-- История форматируется `format_dialogue_history` и подставляется в `CLASSIFICATION_USER_TEMPLATE`.
-- Модель по умолчанию — `DEFAULT_CHAT_MODEL = "GigaChat/GigaChat-4-708B-A41"`, температура настраивается (по умолчанию `0.0`), `max_tokens=2500`.
-- Ответ LLM очищается от markdown-обёрток (`strip_code_fences`) и валидируется в `CompositeUserIntent`.
-- **Mock-режим** (нет ключа или `openai`): возвращается
-  `IntentClassificationResult(intent=CompositeUserIntent(is_in_scope=False, target_entities=[], action_types=[]), raw_response="{}", model_name=...)`.
+Классификатор — **rules-first**:
+
+1. `extract_intent_features(query, history)` (`intent_classifier/features.py`) извлекает элементарные
+   детерминированные признаки: `tags` (5 направлений по словарю стемов), `has_exclusions` («кроме/без/не хочу/не подходит»),
+   `has_anaphora` + `has_history`, `has_first_person_interest`, `explicit_topic`, `oos_signal` (стих/код/перевод…),
+   `article_signal` (как оформить/правила), `recommendation_signal`, `implicit_preferences_signal`.
+2. `resolve_intent(features)` (`intent_classifier/resolver.py`) детерминированно собирает `CompositeUserIntent`:
+   `target_entities=["event"]` (или `["article"]` для явных инструкций), `filters.tags`, `needs_query_rewrite`/`rewrite_reason`
+   по правилам: exclusions → `recommend_with_exclusions`; анафора + история → `dialogue_history_required`;
+   неявные предпочтения без явной темы → `implicit_preferences`; явная тема без исключений/анафоры → rewrite **не нужен**
+   (профиль не подменяет тему); OOS-сигнал → `is_in_scope=False`.
+3. LLM вызывается **только** если `features.needs_llm_fallback` (нет ни тегов, ни исключений, ни анафоры, ни явной темы)
+   и клиент доступен: короткий плоский JSON-контракт (`is_in_scope`, `target_entities`, `action_types`,
+   `needs_query_rewrite`, `rewrite_reason`, `filters`), `max_tokens=800`. При ошибке API (в т.ч. 429) или невалидном JSON
+   логируется ошибка и возвращается rule-based intent (запрос не падает).
+   Без `CLOUD_API_KEY` классификатор тоже работает на правилах.
+4. Ответ LLM (fallback) очищается от markdown-обёрток (`strip_code_fences`) и валидируется в `CompositeUserIntent`.
 
 Контракт `CompositeUserIntent`:
 
@@ -313,23 +327,35 @@ sequenceDiagram
 | `constraints.has_implicit_preferences` | `bool` | Неявные предпочтения из контекста |
 | `context_dependencies.requires_dialogue_history` | `bool` | Нужна история (анафора, «эти», «первое») |
 | `context_dependencies.requires_user_profile` | `bool` | Нужны данные профиля / рекомендация |
+| `needs_query_rewrite` | `Optional[bool]` | Решение классификатора: нужно ли переписывать запрос перед поиском; `None` — не передано (legacy fallback) |
+| `rewrite_reason` | `str` | `""`, `implicit_preferences`, `recommend_with_exclusions`, `dialogue_history_required`; нормализуется валидатором |
+| `filters.tags` | `list[str]` | Направления волонтёрства из запроса: `tag_eco_1`, `tag_soc_1`, `tag_evn_1`, `tag_int_1`, `tag_don_1` (валидатор отбрасывает неизвестные/дубли) |
 
 Вложенные модели используют `ConfigDict(extra="ignore")`; доступны `to_dict`, `to_json`, `from_json`, `from_dict`.
+Классификатор теперь явно заполняет `needs_query_rewrite`/`rewrite_reason` (например, «что-нибудь кроме
+юридической темы» → `true` + `recommend_with_exclusions`) и `filters.tags` по явным направлениям запроса;
+в промпте зафиксировано, что сейчас база знаний — мероприятия (события).
 
 **Шаг 2. Анализ намерения — `analyze_intent`**
 
-`IntentAnalysis` (dataclass): `intent`, `needs_query_rewrite`, `rewrite_reason`, `search_targets`; свойство
-`is_oos = intent is not None and not intent.is_in_scope`.
+`IntentAnalysis` (dataclass): `intent`, `needs_query_rewrite`, `rewrite_reason`, `search_targets`,
+`filters: IntentFilters`; свойство `is_oos = intent is not None and not intent.is_in_scope`.
 
 Правила:
 
-1. `is_in_scope == False` → ранний выход: `search_targets=[]`, rewrite не нужен, `is_oos=True`.
+1. `is_in_scope == False` → ранний выход: `search_targets=[]`, `filters=[]`, rewrite не нужен, `is_oos=True`.
 2. Маппинг `target_entities` → хранилища (`ENTITY_TO_STORE`) с дедупликацией:
    `event → events`, `article → articles`, `project → projects`; для `user_profile` стора нет.
-3. Причина переписывания по приоритету:
-   - `constraints.has_implicit_preferences` → `implicit_preferences`;
-   - иначе `constraints.has_exclusions` → `recommend_with_exclusions`;
-   - иначе `context_dependencies.requires_dialogue_history` → `dialogue_history_required`.
+   Если `search_targets` пуст (а запрос in-scope), по умолчанию подставляется `events`.
+3. `filters = intent.filters` (теги направлений прокидываются в Qdrant как метаданные-фильтр).
+4. Rewrite-решение:
+   - если классификатор вернул `needs_query_rewrite is True` — rewrite включается, `rewrite_reason` берётся из
+     `intent.rewrite_reason` (fallback: legacy-эвристика / `implicit_preferences`);
+   - если `needs_query_rewrite is False` — rewrite выключен (решение классификатора приоритетно);
+   - если `None` (legacy/старые ответы) — fallback по приоритету:
+     `constraints.has_implicit_preferences` → `implicit_preferences`;
+     `constraints.has_exclusions` → `recommend_with_exclusions`;
+     `context_dependencies.requires_dialogue_history` → `dialogue_history_required`.
 
 **Шаг 3. Переписывание запроса — `QueryRewriter.rewrite`**
 
@@ -347,7 +373,13 @@ sequenceDiagram
 
 - Поиск выполняется, только если `analysis.search_targets` не пуст и передан `embedding_client`.
 - Запрос эмбеддится: `EmbeddingClient.embed(rewritten_query)`; при `None` — warning и пустые результаты.
-- `Retriever.search(query_vector, query_text, targets, top_k)` идёт по `self._stores`:
+- `filters = {"tags": analysis.filters.tags}` (если теги есть) передаётся `Retriever.search` →
+  `QdrantRetriever.search` → `QdrantVectorStore.search`; Qdrant строит `Filter(must=[FieldCondition(key="tags",
+  match=MatchAny(any=[...]))])` (OR по направлениям, см. раздел 7.2).
+- Fallback-логика: если поиск с фильтром вернул пусто — повтор без фильтра; если целевые сторы (например,
+  `articles`) пусты, а `events` в targets нет — повтор по `events` (с фильтром, затем без него).
+  Это гарантирует, что модульный RAG не теряет мероприятия из-за пустого `MockStore` или слишком строгого фильтра.
+- `Retriever.search(query_vector, query_text, targets, top_k, filters)` идёт по `self._stores`:
   `events → QdrantRetriever`, `articles → MockStore("articles")`, `projects → MockStore("projects")`.
   Неизвестный target логируется и пропускается. На каждый target возвращается
   `SearchResult(store_name, documents, query)`.
@@ -557,7 +589,9 @@ flowchart TD
 - `upsert(doc_id, vector, metadata)` — точка с `id=doc_id`, `vector`, `payload=metadata` (формат — `Event.vector_payload()`).
 - `delete(doc_id)` — `points_selector=[doc_id]`, ошибки логируются, возвращается `bool`.
 - `search(query_vector, top_k=5, filters=None)` — `query_points(..., with_payload=True)`, возвращает список
-  `(score, payload)`; при переданных `filters: dict` строит `Filter(must=[FieldCondition(MatchValue)])`.
+  `(score, payload)`; при переданных `filters: dict` строит `Filter(must=[...])`: для списковых значений
+  (например `{"tags": ["tag_eco_1", "tag_soc_1"]}`) — `FieldCondition(key, MatchAny(any=[...]))` (OR),
+  для скалярных — `MatchValue`; пустые списки/None игнорируются.
 - `count()` — `get_collection(...).points_count`.
 - Если `qdrant-client` не установлен — `_client = None`, методы деградируют (`[]`/`0`/`False`, логирование warning).
 - Qdrant-клиент создаётся один раз в `server.py` (`vector_db`) и переиспользуется через инъекцию в
@@ -867,6 +901,62 @@ uvicorn server:app --reload --port 8000
 - **Новый формат хранения**: заменить `JsonFileStore` на реализацию с тем же контрактом
   (`get_by_id`, `get_all`, `count`, `_load`, `_save`) или адаптировать `EventStore`/`ChatStore`.
 
+## 16. Бенчмарк-лаборатория v2, фидбек и Modular RAG v2
+
+### 16.1 Два набора id и новая метрика
+
+`BenchmarkCase` теперь содержит `expected_event_ids` (**подходящие**) и `excluded_event_ids`
+(**неподходящие**, например запрещённая тема для «кроме…»); пересечение запрещено валидатором.
+Для каждого предсказанного id строка результата содержит:
+`relevant_event_ids` (в `expected`), `irrelevant_event_ids` (в `excluded`), `unknown_event_ids`
+(вне обоих списков — не штрафуется, но отображается и попадает в `unknown_prediction_rate`).
+
+- `micro_precision = total_relevant / (total_relevant + total_irrelevant)` — только по размеченным id;
+- `micro_precision_all = total_relevant / total_predicted` — справочно;
+- качество и `avg_tokens_per_query` считаются по `queries_completed`; ошибки — отдельно
+  (`queries_with_errors`, `failed_tokens`, `total_tokens` остаётся суммой по всем строкам);
+- CSV-отчёт содержит колонки `expected_event_ids`, `excluded_event_ids`, `predicted_event_ids`,
+  `relevant_event_ids`, `irrelevant_event_ids`, `unknown_event_ids`, токены, `answer`, `error`.
+
+`benchmark_example.json` сокращён до **25 запросов** (15 — с явными `excluded_event_ids`, 10 — позитивных/персональных).
+Все запросы только про мероприятия.
+
+### 16.2 Персистентные бенчмарки, карточки и фидбек
+
+- `BenchmarkStore(JsonFileStore[Benchmark])` хранит список бенчмарков в `DATA_DIR/benchmarks_data.json`,
+  активный id — в `DATA_DIR/benchmark_state.json`; `Benchmark` = `id, name, cases, created_at, updated_at`.
+- API: `GET /api/benchmarks` (список с `active`), `POST /api/benchmarks` (multipart `file` + `name`,
+  создаёт и активирует), `GET/POST/DELETE /api/benchmarks/{id}` / `select`, `GET /api/benchmarks/{id}/download`
+  (JSON-массив кейсов в формате загрузки), `POST /api/benchmarks/{id}/feedback`
+  (`{case_index, event_id, label: "like"|"dislike"}`).
+- `like` добавляет id в `expected_event_ids` и убирает из `excluded_event_ids`; `dislike` — наоборот.
+  Изменение сохраняется в `BenchmarkStore`; если бенчмарк активен — `BenchmarkRunner.update_cases`
+  пересчитывает `relevant/irrelevant/unknown` в уже полученных результатах и метрики (во время активного
+  прогона изменение отклоняется `409`).
+- `GET /api/benchmark/run` обогащает каждую строку `events` — карточками предсказанных мероприятий
+  (`id, title, description, date_time, location, hours, tags, deleted, event_id, verdict =
+  relevant|irrelevant|unknown, in_expected, in_excluded`); UI рисует их в раскрывающейся строке с кнопками 👍/👎.
+- Вкладка «Бенчмарки»: создание/список/выбор активного/удаление/скачивание JSON; вкладка «Лаборатория»
+  использует активный бенчмарк, показывает прогресс, метрики, строки с карточками и кнопкой CSV.
+
+### 16.3 Modular RAG v2 (`modular_v2`)
+
+`CompositeUserIntent.retrieval_strategy` — `naive | hyde | query_rewrite`. Rules-first резолвер выбирает:
+- `query_rewrite`, если нужен rewrite (исключения/анафора/неявные предпочтения);
+- `hyde`, если нет тегов/направления и нет rewrite-причины (размытый запрос);
+- `naive`, если есть явные теги/направление или `target_entities=["article"]`.
+
+`RagPipelineV2` (`rag_system/pipeline_v2.py`, `rag_type="modular_v2"`, default в API/UI):
+- `naive` — запрос → embedding → поиск с фильтрами → LLM;
+- `query_rewrite` — `QueryRewriter` (с профилем) → поиск по переписанному запросу → LLM;
+- `hyde` — `HyDEGenerator` (`rag_system/hyde.py`) генерирует гипотетическое описание идеального мероприятия
+  (учитывает профиль/историю, тратит токены через `TokenUsage`), затем ищутся и HyDE-вектор, и исходный запрос;
+  результаты объединяются по `event_id` (берётся max score), top_k на стор. Если HyDE недоступен — fallback на `naive`.
+
+Фильтры `filters.tags` применяются на всех стратегиях; при пустом результате — fallback без фильтра и/или на `events`.
+`RAG_TYPE_INFO`: `naive`, `modular` (v1), `modular_v2`.
+
+
 ## 15. Выбор RAG-механизма и лаборатория бенчмарков
 
 ### 15.1 Выбор механизма RAG
@@ -946,10 +1036,13 @@ stateDiagram-v2
 - Перед началом прогона `BenchmarkRunner` один раз получает профиль через `profile_provider`
   (`profile_store.prompt_profile` в `server.py`) и передаёт его в `pipeline.run(..., profile=profile)`.
 - Пример заполненного бенчмарка — `benchmark_example.json` в корне репозитория: 100 запросов по
-  предоставленному набору из 62 мероприятий (юристы, профориентация, финансы, программирование/математика,
-  донорство, животные, пожилые, дети, экология, события/спорт/фестивали, социальные запросы, а также
-  исключения: «кроме темы с пожилыми», «кроме юридической темы», «эко без уборки», «эко без уборки и посадки»,
-  «донорство, но не в офисе», «пожилым, но без физической работы», «детям, но без спорта»).
+  предоставленному набору из 62 мероприятий (только про мероприятия): юристы, профориентация, финансы,
+  программирование/математика, донорство, животные, пожилые, дети, экология, события/спорт/фестивали,
+  социальные запросы; много персональных рекомендаций («мне нравится…», «я донор…», «мне близка экология…»)
+  и исключений («кроме темы с пожилыми», «кроме юридической темы», «эко без уборки», «эко без уборки и посадки»,
+  «не хочу лекции», «не хочу сдавать макулатуру», «не хочу в офис», «донорство, но не в офисе»,
+  «пожилым, но без физической работы», «детям, но без спорта», «не хочу спорт», «не хочу фестивали»,
+  «не хочу сортировать продукты» и др.).
 
 Строка результата (`benchmark/metrics.py::build_row`):
 

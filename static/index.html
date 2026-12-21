@@ -110,6 +110,14 @@ tr:hover{background:#f0f7ff}
 .bench-answer{white-space:pre-wrap;margin-top:4px;padding:8px;background:#fff;border:1px solid #e5e7eb;border-radius:6px}
 .bench-err{color:#ef4444}
 .bench-ok{color:#10b981}
+.verdict-badge{display:inline-block;font-size:.68rem;padding:2px 8px;border-radius:12px;font-weight:700;margin-left:6px}
+.verdict-relevant{background:#dcfce7;color:#166534}
+.verdict-irrelevant{background:#fee2e2;color:#991b1b}
+.verdict-unknown{background:#e5e7eb;color:#374151}
+.bench-card-actions{display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap}
+.bench-cards{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.bench-active-badge{background:#dcfce7;color:#166534;padding:2px 8px;border-radius:12px;font-size:.7rem;font-weight:700}
+.benchmark-actions-cell{white-space:nowrap}
 /* Event mini-cards inside chat answers */
 .event-cards{display:flex;flex-direction:column;gap:8px;margin-top:8px;white-space:normal}
 .event-mini-card{border:1px solid #dbeafe;background:#fff;border-radius:8px;padding:10px 12px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
@@ -134,6 +142,7 @@ tr:hover{background:#f0f7ff}
     <button class="tab-btn active" data-tab="events" onclick="switchTab('events')">📋 Мероприятия</button>
     <button class="tab-btn" data-tab="chat" onclick="switchTab('chat')">💬 ИИ-чат</button>
     <button class="tab-btn" data-tab="profile" onclick="switchTab('profile')">👤 Профиль</button>
+    <button class="tab-btn" data-tab="benchmarks" onclick="switchTab('benchmarks')">📚 Бенчмарки</button>
     <button class="tab-btn" data-tab="lab" onclick="switchTab('lab')">🧪 Лаборатория</button>
   </div>
 
@@ -245,6 +254,50 @@ tr:hover{background:#f0f7ff}
     </div>
   </div>
 
+  <!-- Benchmarks Tab -->
+  <div id="tab-benchmarks" class="tab-content">
+    <div class="card">
+      <h2>📚 Создать бенчмарк</h2>
+      <p class="bench-note">
+        JSON-массив объектов: <code>query</code>, <code>expected_event_ids</code> — подходящие мероприятия,
+        <code>excluded_event_ids</code> — неподходящие (проверка «кроме темы»).
+        Пример: <code>benchmark_example.json</code> в корне проекта (25 запросов).
+      </p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <div style="flex:1;min-width:220px">
+          <label>Файл JSON</label>
+          <input type="file" id="benchmarkCreateFile" accept=".json">
+        </div>
+        <div style="flex:1;min-width:220px">
+          <label>Название (необязательно)</label>
+          <input id="benchmarkCreateName" maxlength="200" placeholder="Например: сложные исключения">
+        </div>
+        <button class="btn btn-primary" onclick="downloadBenchmarkTemplate()">📋 Шаблон</button>
+        <button class="btn btn-success" onclick="createBenchmarkFromTab()">➕ Создать</button>
+      </div>
+      <div id="benchmarkCreateResult" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card" style="margin-top:20px">
+      <h2>Сохранённые бенчмарки</h2>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr>
+            <th>Название</th>
+            <th>Запросов</th>
+            <th>Создан</th>
+            <th>Обновлён</th>
+            <th>Статус</th>
+            <th>Действия</th>
+          </tr></thead>
+          <tbody id="benchmarksBody">
+            <tr><td colspan="6" style="color:#9ca3af">Нет бенчмарков</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
   <!-- Lab Tab -->
   <div id="tab-lab" class="tab-content">
     <div class="lab-grid">
@@ -252,7 +305,7 @@ tr:hover{background:#f0f7ff}
         <h2>📥 Бенчмарк</h2>
         <p class="bench-note">
           JSON-массив объектов: <code>query</code> — хитрый запрос,
-          <code>expected_event_ids</code> — массив id мероприятий, которые считаются релевантными.
+          <code>expected_event_ids</code> — подходящие id, <code>excluded_event_ids</code> — неподходящие id.
           Пример заполненного бенчмарка: <code>benchmark_example.json</code> в корне проекта.
         </p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
@@ -275,6 +328,7 @@ tr:hover{background:#f0f7ff}
             <select id="benchRagType"></select>
           </div>
           <button id="benchRunBtn" class="btn btn-success" onclick="runBenchmark()">▶️ Прогнать датасет</button>
+          <button id="benchCsvBtn" class="btn btn-primary" onclick="downloadBenchmarkCsv()" disabled>⬇️ CSV</button>
         </div>
         <div class="progress-bar"><div id="benchProgressBar"></div></div>
         <div id="benchProgressText" style="font-size:.82rem;color:#6b7280">Прогонов ещё не было</div>
@@ -284,20 +338,22 @@ tr:hover{background:#f0f7ff}
 
     <div class="card" style="margin-top:20px">
       <h2>📊 Результаты по запросам</h2>
-      <p class="bench-note">Нажмите на строку, чтобы увидеть детали: ID, ответ RAG и расход токенов.</p>
+      <p class="bench-note">Нажмите на строку, чтобы увидеть детали, карточки мероприятий и расход токенов.
+        Карточкам можно ставить 👍/👎 — это корректирует активный бенчмарк.</p>
       <div style="overflow-x:auto">
         <table>
           <thead><tr>
             <th style="width:40px">#</th>
             <th>Запрос</th>
-            <th>Ожидаемые ID</th>
-            <th>Предсказанные ID</th>
-            <th>Рел. / нерел.</th>
+            <th>Ожидаемые (подходящие)</th>
+            <th>Неподходящие</th>
+            <th>Предсказанные</th>
+            <th>Рел. / нерел. / неизв.</th>
             <th>Токены</th>
             <th>Статус</th>
           </tr></thead>
           <tbody id="benchmarkResultsBody">
-            <tr><td colspan="7" style="color:#9ca3af">Нет результатов</td></tr>
+            <tr><td colspan="8" style="color:#9ca3af">Нет результатов</td></tr>
           </tbody>
         </table>
       </div>
@@ -393,7 +449,8 @@ async function loadRagTypes(){
     const benchSel=document.getElementById('benchRagType');
     chatSel.innerHTML=opts;
     benchSel.innerHTML=opts;
-    const preferred=types.some(t=>t.id==='modular') ? 'modular' : (types[0]?.id||'');
+    const preferred=types.some(t=>t.id==='modular_v2') ? 'modular_v2'
+      : (types.some(t=>t.id==='modular') ? 'modular' : (types[0]?.id||''));
     chatSel.value=preferred;
     benchSel.value=preferred;
   }catch(e){
@@ -414,6 +471,7 @@ function switchTab(tabName) {
   document.getElementById('tab-' + tabName).classList.add('active');
   if (tabName === 'chat') loadChatSessions();
   if (tabName === 'profile') loadProfile();
+  if (tabName === 'benchmarks') loadBenchmarks();
   if (tabName === 'lab') loadLabState();
 }
 
@@ -805,13 +863,19 @@ async function uploadBenchmark(){
 
 function renderBenchmarkInfo(info){
   const el=document.getElementById('benchmarkInfo');
+  window._activeBenchmarkId = (info && info.id) ? info.id : null;
   if(!info || !info.loaded){
     el.innerHTML='<span style="color:#9ca3af;font-size:.82rem">Бенчмарк не загружен</span>';
     return;
   }
-  const cases=(info.cases||[]).map(c=>`<li>${esc(c.query)} <small style="color:#6b7280">— ожидается ID: ${(c.expected_event_ids||[]).length}</small></li>`).join('');
+  const cases=(info.cases||[]).map(c=>`<li>${esc(c.query)}
+    <small style="color:#6b7280">— подходящих: ${(c.expected_event_ids||[]).length},
+    неподходящих: ${(c.excluded_event_ids||[]).length}</small></li>`).join('');
+  const downloadBtn=info.id
+    ? `<button class="btn btn-sm btn-primary" style="margin-left:8px" onclick="downloadStoredBenchmark('${esc(info.id)}')">⬇️ Скачать JSON</button>`
+    : '';
   el.innerHTML=`<div style="padding:10px;background:#f9fafb;border-radius:6px;font-size:.82rem">
-    <strong>${esc(info.name||'benchmark.json')}</strong> — запросов: ${info.total}
+    <strong>${esc(info.name||'benchmark.json')}</strong> — запросов: ${info.total} ${downloadBtn}
     <details style="margin-top:6px"><summary style="cursor:pointer">Показать запросы</summary>
       <ul style="margin:6px 0 0 18px">${cases}</ul>
     </details>
@@ -858,6 +922,7 @@ function renderBenchmarkRun(run){
   const progressText=document.getElementById('benchProgressText');
   const metricsEl=document.getElementById('benchmarkMetrics');
   const btn=document.getElementById('benchRunBtn');
+  const csvBtn=document.getElementById('benchCsvBtn');
   const total=run.total||0;
   const completed=run.completed||0;
   const pct=total ? Math.round((completed/total)*100) : 0;
@@ -875,6 +940,7 @@ function renderBenchmarkRun(run){
   }
   btn.disabled = run.status==='running';
   btn.textContent = run.status==='running' ? '⏳ Выполняется...' : '▶️ Прогнать датасет';
+  csvBtn.disabled = !(run.results && run.results.length);
 
   const m=run.metrics;
   if(!m){
@@ -884,9 +950,9 @@ function renderBenchmarkRun(run){
       <div class="stat"><div class="num">${(m.micro_precision*100).toFixed(1)}%</div><div class="lbl">Микро-точность</div></div>
       <div class="stat"><div class="num">${m.total_tokens}</div><div class="lbl">Всего токенов</div></div>
       <div class="stat"><div class="num">${m.avg_tokens_per_query}</div><div class="lbl">Токенов / запрос</div></div>
-      <div class="stat"><div class="num">${m.total_relevant_ids} / ${m.total_predicted_ids}</div><div class="lbl">Релевантных / предсказанных ID</div></div>
-      <div class="stat"><div class="num">${m.total_llm_calls}</div><div class="lbl">Вызовов LLM</div></div>
-      <div class="stat"><div class="num">${m.queries_with_errors}</div><div class="lbl">Ошибок</div></div>`;
+      <div class="stat"><div class="num">${m.total_relevant_ids} / ${m.total_irrelevant_ids}</div><div class="lbl">Подходящие / неподходящие</div></div>
+      <div class="stat"><div class="num">${m.total_unknown_ids ?? 0}</div><div class="lbl">Не размечено</div></div>
+      <div class="stat"><div class="num">${m.queries_with_errors ?? 0}</div><div class="lbl">Ошибок</div></div>`;
   }
   renderBenchmarkResults(run.results||[]);
 }
@@ -897,29 +963,64 @@ function shortIds(ids){
     : '—';
 }
 
+function benchVerdictBadge(verdict){
+  if(verdict==='relevant') return '<span class="verdict-badge verdict-relevant">подходящее</span>';
+  if(verdict==='irrelevant') return '<span class="verdict-badge verdict-irrelevant">неподходящее</span>';
+  return '<span class="verdict-badge verdict-unknown">не размечено</span>';
+}
+
+function benchCardHtml(card, caseIndex){
+  const tags=(card.tags||[]).map(t=>`<span class="tag-chip">${TAG_LABELS[t]||esc(t)}</span>`).join('');
+  const meta=[];
+  if(card.date_time) meta.push('📅 ' + new Date(card.date_time).toLocaleString('ru'));
+  if(card.location) meta.push('📍 ' + esc(card.location));
+  if(card.hours) meta.push('⏱ ' + card.hours + ' ч');
+  const rawDesc=card.description||'';
+  const desc=rawDesc ? esc(rawDesc.slice(0,200))+(rawDesc.length>200?'…':'') : '';
+  const eventId=card.event_id || card.id || '';
+  const verdict=card.verdict || 'unknown';
+  return `<div class="event-mini-card ${card.deleted?'deleted':''}">
+    <div class="emc-title">${esc(card.title||'Мероприятие')} ${benchVerdictBadge(verdict)}</div>
+    ${desc?`<div class="emc-desc">${desc}</div>`:''}
+    ${meta.length?`<div class="emc-meta">${meta.join(' · ')}</div>`:''}
+    ${tags?`<div class="emc-tags">${tags}</div>`:''}
+    <div class="emc-id">ID: ${esc(eventId)}</div>
+    <div class="bench-card-actions">
+      <button class="btn btn-sm ${card.in_expected?'btn-success':'btn-primary'}" onclick="benchFeedback(${caseIndex}, '${esc(eventId)}', 'like')">👍 Подходит</button>
+      <button class="btn btn-sm ${card.in_excluded?'btn-danger':'btn-primary'}" onclick="benchFeedback(${caseIndex}, '${esc(eventId)}', 'dislike')">👎 Не подходит</button>
+    </div>
+  </div>`;
+}
+
 function renderBenchmarkResults(results){
   const tbody=document.getElementById('benchmarkResultsBody');
   if(!results.length){
-    tbody.innerHTML='<tr><td colspan="7" style="color:#9ca3af">Нет результатов</td></tr>';
+    tbody.innerHTML='<tr><td colspan="8" style="color:#9ca3af">Нет результатов</td></tr>';
     return;
   }
   tbody.innerHTML=results.map(r=>{
     const tokens=r.tokens||{};
-    const hasRelevant=(r.relevant_event_ids||[]).length>=0;
-    const status=r.error
-      ? '<span class="bench-err">ошибка</span>'
-      : (hasRelevant ? '<span class="bench-ok">релевантно</span>' : '<span class="bench-err">нерелевантно</span>');
+    const rel=(r.relevant_event_ids||[]).length;
+    const irr=(r.irrelevant_event_ids||[]).length;
+    const unk=(r.unknown_event_ids||[]).length;
+    let status;
+    if(r.error) status='<span class="bench-err">ошибка</span>';
+    else if(irr>0) status='<span class="bench-err">есть неподходящие</span>';
+    else if(rel>0) status='<span class="bench-ok">подходяще</span>';
+    else if(!(r.predicted_event_ids||[]).length) status='<span class="bench-err">нет id</span>';
+    else status='<span style="color:#6b7280">не размечено</span>';
     return `<tr class="bench-row" onclick="toggleBenchRow(${r.index})">
       <td>${r.index}</td>
       <td>${esc(r.query)}</td>
       <td>${shortIds(r.expected_event_ids)}</td>
+      <td>${shortIds(r.excluded_event_ids)}</td>
       <td>${shortIds(r.predicted_event_ids)}</td>
-      <td>${(r.relevant_event_ids||[]).length} / ${(r.irrelevant_event_ids||[]).length}</td>
+      <td>${rel} / ${irr} / ${unk}</td>
       <td>${tokens.total_tokens ?? 0}</td>
       <td>${status}</td>
     </tr>
     <tr id="bench-detail-${r.index}" class="bench-detail-row" style="display:none">
-      <td colspan="7">${renderBenchDetail(r)}</td>
+      <td colspan="8">${renderBenchDetail(r)}</td>
     </tr>`;
   }).join('');
 }
@@ -927,24 +1028,74 @@ function renderBenchmarkResults(results){
 function renderBenchDetail(r){
   const t=r.tokens||{};
   const idsLine=(title, ids)=>`<div><strong>${title}:</strong> ${(ids&&ids.length)?ids.map(esc).join(', '):'—'}</div>`;
+  const cards=r.events||[];
+  const cardsHtml=cards.length
+    ? `<div class="bench-cards">${cards.map(card=>benchCardHtml(card, r.index)).join('')}</div>`
+    : '<div style="color:#9ca3af;margin-top:4px">Нет карточек (в ответе нет id)</div>';
   return `<div>
     <div><strong>Запрос:</strong> ${esc(r.query)}</div>
-    ${idsLine('Ожидаемые ID', r.expected_event_ids)}
+    ${idsLine('Подходящие ID', r.expected_event_ids)}
+    ${idsLine('Неподходящие ID', r.excluded_event_ids)}
     ${idsLine('Предсказанные ID', r.predicted_event_ids)}
     ${idsLine('Релевантные ID', r.relevant_event_ids)}
     ${idsLine('Нерелевантные ID', r.irrelevant_event_ids)}
+    ${idsLine('Неразмеченные ID', r.unknown_event_ids)}
     <div style="margin-top:4px"><strong>Токены:</strong> всего ${t.total_tokens ?? 0}
       (prompt ${t.prompt_tokens ?? 0}, completion ${t.completion_tokens ?? 0}, embedding ${t.embedding_tokens ?? 0}),
       вызовов LLM: ${t.llm_calls ?? 0}, embedding: ${t.embedding_calls ?? 0}</div>
     ${r.error ? `<div class="bench-err" style="margin-top:4px"><strong>Ошибка:</strong> ${esc(r.error)}</div>`:''}
     <div style="margin-top:6px"><strong>Ответ RAG:</strong><div class="bench-answer">${esc(r.answer)}</div></div>
+    <div style="margin-top:10px"><strong>Карточки мероприятий:</strong>${cardsHtml}</div>
   </div>`;
+}
+
+async function benchFeedback(caseIndex, eventId, label){
+  const benchmarkId=window._activeBenchmarkId;
+  if(!benchmarkId){
+    toast('Сначала выберите активный бенчмарк',false);
+    return;
+  }
+  try{
+    await api('POST','/api/benchmarks/'+benchmarkId+'/feedback',{
+      case_index:caseIndex,
+      event_id:eventId,
+      label:label,
+    });
+    toast(label==='like' ? 'Добавлено в подходящие' : 'Добавлено в неподходящие');
+    await loadLabState();
+    const benchTab=document.getElementById('tab-benchmarks');
+    if(benchTab && benchTab.classList.contains('active')) await loadBenchmarks();
+  }catch(e){
+    toast(e.message,false);
+  }
 }
 
 function toggleBenchRow(index){
   const row=document.getElementById('bench-detail-'+index);
   if(!row) return;
   row.style.display = row.style.display==='none' ? 'table-row' : 'none';
+}
+
+async function downloadBenchmarkCsv(){
+  try{
+    const r=await fetch(API+'/api/benchmark/csv');
+    if(!r.ok){
+      const d=await r.json().catch(()=>null);
+      throw new Error(d?.detail||r.statusText);
+    }
+    const blob=await r.blob();
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;
+    a.download='benchmark_report.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast('Отчёт CSV скачан');
+  }catch(e){
+    toast(e.message,false);
+  }
 }
 
 async function runBenchmark(){
@@ -957,6 +1108,99 @@ async function runBenchmark(){
       toast('Прогон бенчмарка запущен');
       startBenchPolling();
     }
+  }catch(e){
+    toast(e.message,false);
+  }
+}
+
+// --- Benchmarks tab ---
+
+async function loadBenchmarks(){
+  const tbody=document.getElementById('benchmarksBody');
+  if(!tbody) return;
+  try{
+    const items=await api('GET','/api/benchmarks');
+    if(!items.length){
+      tbody.innerHTML='<tr><td colspan="6" style="color:#9ca3af">Нет бенчмарков</td></tr>';
+      return;
+    }
+    tbody.innerHTML=items.map(b=>`<tr>
+      <td><strong>${esc(b.name)}</strong></td>
+      <td>${b.total}</td>
+      <td style="font-size:.75rem">${fmtDateTime(b.created_at)}</td>
+      <td style="font-size:.75rem">${fmtDateTime(b.updated_at)}</td>
+      <td>${b.active?'<span class="bench-active-badge">активный</span>':'—'}</td>
+      <td class="benchmark-actions-cell">
+        <button class="btn btn-sm btn-success" onclick="selectBenchmark('${esc(b.id)}')" ${b.active?'disabled':''}>Выбрать</button>
+        <button class="btn btn-sm btn-primary" onclick="downloadStoredBenchmark('${esc(b.id)}')">⬇️ JSON</button>
+        <button class="btn btn-sm btn-danger" onclick="deleteStoredBenchmark('${esc(b.id)}')">🗑️</button>
+      </td>
+    </tr>`).join('');
+  }catch(e){
+    toast('Ошибка загрузки бенчмарков',false);
+  }
+}
+
+async function createBenchmarkFromTab(){
+  const fileInput=document.getElementById('benchmarkCreateFile');
+  const file=fileInput.files[0];
+  const resultEl=document.getElementById('benchmarkCreateResult');
+  if(!file){toast('Выберите файл JSON',false);return;}
+  try{
+    const formData=new FormData();
+    formData.append('file',file);
+    const nameInput=document.getElementById('benchmarkCreateName').value.trim();
+    if(nameInput) formData.append('name',nameInput);
+    const r=await fetch(API+'/api/benchmarks',{method:'POST',body:formData});
+    const data=await r.json().catch(()=>null);
+    if(!r.ok){
+      const detail=data?.detail;
+      if(detail && typeof detail==='object' && detail.errors){
+        resultEl.innerHTML=`<div style="padding:10px;background:#fef2f2;border-radius:6px;color:#ef4444">
+          <strong>❌ ${esc(detail.message||'Ошибка валидации')}</strong><br>
+          ${detail.errors.map(e=>`#${e.row}: ${esc(e.error)}`).join('<br>')}
+        </div>`;
+      }
+      throw new Error(typeof detail==='string' ? detail : (detail?.message || r.statusText));
+    }
+    resultEl.innerHTML=`<div style="padding:10px;background:#f0fdf4;border-radius:6px">
+      <strong>✅ Бенчмарк создан и выбран активным</strong><br>Запросов: ${data.total}
+    </div>`;
+    toast(`Бенчмарк «${data.name}» создан`);
+    fileInput.value='';
+    document.getElementById('benchmarkCreateName').value='';
+    await loadBenchmarks();
+    await loadLabState();
+  }catch(e){
+    toast(e.message,false);
+  }
+}
+
+async function selectBenchmark(benchmarkId){
+  try{
+    await api('POST','/api/benchmarks/'+benchmarkId+'/select');
+    toast('Бенчмарк выбран');
+    await loadBenchmarks();
+    await loadLabState();
+  }catch(e){
+    toast(e.message,false);
+  }
+}
+
+function downloadStoredBenchmark(benchmarkId){
+  const a=document.createElement('a');
+  a.href=API+'/api/benchmarks/'+benchmarkId+'/download';
+  a.download='benchmark.json';
+  a.click();
+}
+
+async function deleteStoredBenchmark(benchmarkId){
+  if(!confirm('Удалить этот бенчмарк?')) return;
+  try{
+    await api('DELETE','/api/benchmarks/'+benchmarkId);
+    toast('Бенчмарк удалён');
+    await loadBenchmarks();
+    await loadLabState();
   }catch(e){
     toast(e.message,false);
   }

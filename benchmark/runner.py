@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List, Optional
 from rag_system.base import BaseRagPipeline
 from shared.llm_client import TokenUsage
 
-from .metrics import build_row, compute_metrics
+from .metrics import build_row, compute_metrics, relabel_row
 from .models import BenchmarkCase
 
 logger = logging.getLogger(__name__)
@@ -34,10 +34,69 @@ def _now_iso() -> str:
     return datetime.now().isoformat()
 
 
+CSV_HEADERS = [
+    "rag_type",
+    "index",
+    "query",
+    "expected_event_ids",
+    "excluded_event_ids",
+    "predicted_event_ids",
+    "relevant_event_ids",
+    "irrelevant_event_ids",
+    "unknown_event_ids",
+    "total_tokens",
+    "prompt_tokens",
+    "completion_tokens",
+    "embedding_tokens",
+    "llm_calls",
+    "embedding_calls",
+    "answer",
+    "error",
+]
+
+
+def benchmark_results_to_csv(
+    results: List[Dict[str, Any]],
+    rag_type: Optional[str] = None,
+) -> str:
+    """Serialize benchmark rows to CSV report text (comma-separated, quoted as needed)."""
+    import csv
+    import io
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=",", quoting=csv.QUOTE_MINIMAL)
+    writer.writerow(CSV_HEADERS)
+
+    for row in results:
+        tokens = row.get("tokens") or {}
+        writer.writerow([
+            rag_type if rag_type is not None else row.get("rag_type"),
+            row.get("index", ""),
+            row.get("query", ""),
+            "|".join(row.get("expected_event_ids") or []),
+            "|".join(row.get("excluded_event_ids") or []),
+            "|".join(row.get("predicted_event_ids") or []),
+            "|".join(row.get("relevant_event_ids") or []),
+            "|".join(row.get("irrelevant_event_ids") or []),
+            "|".join(row.get("unknown_event_ids") or []),
+            tokens.get("total_tokens", 0),
+            tokens.get("prompt_tokens", 0),
+            tokens.get("completion_tokens", 0),
+            tokens.get("embedding_tokens", 0),
+            tokens.get("llm_calls", 0),
+            tokens.get("embedding_calls", 0),
+            row.get("answer", ""),
+            row.get("error") or "",
+        ])
+
+    return buffer.getvalue()
+
+
 def _idle_run_state() -> Dict[str, Any]:
     return {
         "status": "idle",
         "rag_type": None,
+        "benchmark_id": None,
         "total": 0,
         "completed": 0,
         "progress": 0.0,
@@ -64,11 +123,17 @@ class BenchmarkRunner:
         self._lock = threading.RLock()
         self._cases: List[BenchmarkCase] = []
         self._name: Optional[str] = None
+        self._benchmark_id: Optional[str] = None
         self._run: Dict[str, Any] = _idle_run_state()
 
     # -- benchmark dataset --------------------------------------------------
 
-    def load(self, cases: List[BenchmarkCase], name: Optional[str] = None) -> Dict[str, Any]:
+    def load(
+        self,
+        cases: List[BenchmarkCase],
+        name: Optional[str] = None,
+        benchmark_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
         with self._lock:
             if self._run["status"] == "running":
                 raise BenchmarkAlreadyRunningError(
@@ -76,14 +141,52 @@ class BenchmarkRunner:
                 )
             self._cases = list(cases)
             self._name = name
+            self._benchmark_id = benchmark_id
             self._run = _idle_run_state()
+            self._run["benchmark_id"] = benchmark_id
         logger.info("Benchmark loaded: %d cases (%s)", len(cases), name)
+        return self.benchmark_snapshot()
+
+    def update_cases(
+        self,
+        cases: List[BenchmarkCase],
+        name: Optional[str] = None,
+        benchmark_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Replace current benchmark cases and relabel existing run results."""
+        with self._lock:
+            if self._run["status"] == "running":
+                raise BenchmarkAlreadyRunningError(
+                    "Cannot update benchmark while a run is in progress"
+                )
+            self._cases = list(cases)
+            if name is not None:
+                self._name = name
+            if benchmark_id is not None:
+                self._benchmark_id = benchmark_id
+            if self._run["results"]:
+                updated_rows = []
+                for row in self._run["results"]:
+                    idx = int(row.get("index", 0)) - 1
+                    if 0 <= idx < len(self._cases):
+                        case = self._cases[idx]
+                        row = relabel_row(
+                            row,
+                            expected_event_ids=case.expected_event_ids,
+                            excluded_event_ids=case.excluded_event_ids,
+                        )
+                    updated_rows.append(row)
+                self._run["results"] = updated_rows
+                self._run["metrics"] = compute_metrics(updated_rows)
+            self._run["benchmark_id"] = self._benchmark_id
+            self._run["total"] = len(self._cases)
         return self.benchmark_snapshot()
 
     def benchmark_snapshot(self) -> Dict[str, Any]:
         with self._lock:
             return {
                 "loaded": bool(self._cases),
+                "id": self._benchmark_id,
                 "name": self._name,
                 "total": len(self._cases),
                 "cases": [case.model_dump() for case in self._cases],
@@ -129,6 +232,7 @@ class BenchmarkRunner:
         self._run = {
             "status": "running",
             "rag_type": rag_type,
+            "benchmark_id": self._benchmark_id,
             "total": len(self._cases),
             "completed": 0,
             "progress": 0.0,
@@ -197,6 +301,7 @@ class BenchmarkRunner:
             index=index,
             query=case.query,
             expected_event_ids=case.expected_event_ids,
+            excluded_event_ids=case.excluded_event_ids,
             response=response,
             token_usage=token_usage,
             error=error,
