@@ -88,20 +88,21 @@ def test_naive_routing_for_explicit_direction():
 def test_hyde_routing_uses_hypothetical_and_original_queries():
     pipeline = _make_pipeline()
 
-    result = pipeline.run("Порекомендуй мне мероприятие для юристов")
+    # no tags / no explicit topic / no exclusion/anaphora → hyde
+    result = pipeline.run("Что поделать?")
 
     assert result["retrieval_strategy"] == "hyde"
     assert result["hyde_query"] == "юридическая просветительская встреча для школьников"
-    assert pipeline.hyde_generator.calls == ["Порекомендуй мне мероприятие для юристов"]
+    assert pipeline.hyde_generator.calls == ["Что поделать?"]
     assert pipeline.embedding_client.texts == [
         "юридическая просветительская встреча для школьников",
-        "Порекомендуй мне мероприятие для юристов",
+        "Что поделать?",
     ]
     assert [call["query"] for call in pipeline.retriever.calls] == [
         "юридическая просветительская встреча для школьников",
-        "Порекомендуй мне мероприятие для юристов",
+        "Что поделать?",
     ]
-    assert pipeline.generator.calls[0]["query"] == "Порекомендуй мне мероприятие для юристов"
+    assert pipeline.generator.calls[0]["query"] == "Что поделать?"
     assert result["search_results"][0]["count"] == 1
 
 

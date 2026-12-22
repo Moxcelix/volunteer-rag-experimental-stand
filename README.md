@@ -20,8 +20,11 @@
 - сквозной учёт токенов запроса (prompt/completion/embedding, вызовы LLM/embeddings) в чате и бенчмарке;
 - инкрементальная индексация при старте: векторизуются только события без точки в Qdrant.
 
-Детальная архитектура — [`specs/architecture.md`](specs/architecture.md).
+Детальная архитектура — [`specs/architecture.md`](specs/architecture.md);
+**разрез Modular RAG v2** — [`specs/modular-rag-v2.md`](specs/modular-rag-v2.md);
+пример бенчмарка — [`benchmark_example.json`](benchmark_example.json).
 Пример заполненного бенчмарка на 25 запросов (подходящие + неподходящие id) — [`benchmark_example.json`](benchmark_example.json).
+Второй 100-кейсовый бенчмарк с большим количеством хитрых «кроме/не» и персональных формулировок — [`benchmark_tricky_100.json`](benchmark_tricky_100.json): 100 запросов, ≥50 с непустым `excluded_event_ids`.
 
 ## Стек
 

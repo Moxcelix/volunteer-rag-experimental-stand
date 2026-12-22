@@ -1093,3 +1093,5 @@ stateDiagram-v2
 
 
 
+
+Вводная по v2: [specs/modular-rag-v2.md](specs/modular-rag-v2.md).

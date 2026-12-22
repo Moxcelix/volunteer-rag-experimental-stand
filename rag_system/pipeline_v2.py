@@ -102,7 +102,7 @@ class RagPipelineV2(BaseRagPipeline):
         elif strategy == "hyde":
             hyde_query = self.hyde_generator.generate(query, history=history, profile=profile, usage=tracker)
             if hyde_query:
-                retrieval_queries = [hyde_query] # <-- ИСПРАВЛЕНИЕ: ищем только по HyDE
+                retrieval_queries = [hyde_query, query]
                 logger.info("RAG v2 strategy=hyde: %s", hyde_query[:100])
             else:
                 strategy = "naive"
