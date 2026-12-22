@@ -1,5 +1,8 @@
 """Tests for benchmark models, metrics and runner."""
 
+import json
+from pathlib import Path
+
 import pytest
 
 from benchmark import (
@@ -310,6 +313,24 @@ def test_benchmark_case_rejects_overlap_and_apply_feedback():
     disliked = apply_case_feedback(case, "a", "dislike")
     assert disliked.expected_event_ids == []
     assert disliked.excluded_event_ids == ["b", "a"]
+
+
+def test_benchmark_tricky_100_file_is_valid():
+    path = Path(__file__).resolve().parent.parent / "benchmark_tricky_100.json"
+    assert path.exists(), "benchmark_tricky_100.json should be committed"
+
+    cases, errors = parse_benchmark_cases(json.loads(path.read_text(encoding="utf-8")))
+    assert not errors, errors[:3]
+    assert len(cases) == 100, len(cases)
+    queries = [case.query for case in cases]
+    assert len(set(queries)) == 100, "duplicate queries"
+
+    excluded_nonempty = sum(bool(case.excluded_event_ids) for case in cases)
+    assert excluded_nonempty >= 50, "tricky benchmark should contain many exclusions"
+    for case in cases:
+        assert case.expected_event_ids, case.query
+        if set(case.expected_event_ids) & set(case.excluded_event_ids):
+            raise AssertionError(f"overlapping sets: {case.query}")
 
 
 def test_benchmark_store_persists_multiple_and_active_selection(tmp_path):
