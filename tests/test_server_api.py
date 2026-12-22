@@ -192,7 +192,7 @@ def test_chat_can_select_rag_type(api):
     _, client, _ = api
 
     types = client.get("/api/rag-types").json()
-    assert {item["id"] for item in types} == {"naive", "modular", "modular_v2"}
+    assert {item["id"] for item in types} == {"naive", "modular", "modular_v2", "modular_v3"}
 
     session_id = client.post("/api/chats").json()["id"]
 

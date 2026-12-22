@@ -15,6 +15,7 @@ from .hyde import HyDEGenerator
 from .naive_pipeline import NaiveRagPipeline
 from .pipeline import RagPipeline
 from .pipeline_v2 import RagPipelineV2
+from .pipeline_v3 import RagPipelineV3
 from .registry import RAG_TYPE_IDS, RAG_TYPE_INFO
 from .schemas import RagResponse
 
@@ -26,5 +27,6 @@ __all__ = [
     "RAG_TYPE_INFO",
     "RagPipeline",
     "RagPipelineV2",
+    "RagPipelineV3",
     "RagResponse",
 ]

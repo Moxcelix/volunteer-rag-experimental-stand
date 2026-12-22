@@ -22,6 +22,7 @@
 
 Детальная архитектура — [`specs/architecture.md`](specs/architecture.md);
 **разрез Modular RAG v2** — [`specs/modular-rag-v2.md`](specs/modular-rag-v2.md);
+**Modular RAG v3 (эвристическая сборка промпта + один строгий реврайт, max_tokens=100, fallback на оригинал)** — [`specs/modular-rag-v3.md`](specs/modular-rag-v3.md);
 пример бенчмарка — [`benchmark_example.json`](benchmark_example.json).
 Пример заполненного бенчмарка на 25 запросов (подходящие + неподходящие id) — [`benchmark_example.json`](benchmark_example.json).
 Второй 100-кейсовый бенчмарк с большим количеством хитрых «кроме/не» и персональных формулировок — [`benchmark_tricky_100.json`](benchmark_tricky_100.json): 100 запросов, ≥50 с непустым `excluded_event_ids`.

@@ -953,6 +953,27 @@ uvicorn server:app --reload --port 8000
   (учитывает профиль/историю, тратит токены через `TokenUsage`), затем ищутся и HyDE-вектор, и исходный запрос;
   результаты объединяются по `event_id` (берётся max score), top_k на стор. Если HyDE недоступен — fallback на `naive`.
 
+### 16.4 Modular RAG v3 (`modular_v3`) — эвристическая сборка промпта + один строгий реврайт
+
+Проблема v2: эмбеддинг «слеп» к «не/без/кроме», а простой rewrite оставлял слово-триггер (спорт/уборка)
+в запросе; цепочка классификатор→реврайтер→генератор давала +55-60% токенов.
+
+v3: `extract_constraints` (`rag_system/constraints.py`) детерминированно извлекает core_intent /
+positive_constraints / negative_constraints / trigger_words / positive_alternatives / style
+(exclusion|anaphora|implicit|naive) / needs_rewrite без единого LLM-вызова. `assemble_rewrite_prompt`
+(`rag_system/prompt_assembler.py`) собирает ОДИН строгий системный промпт из трёх шаблонов
+(exclusion — с блоком «ВАЖНОЕ ОГРАНИЧЕНИЕ» и списком триггеров на удаление + позитивные альтернативы;
+anaphora — с историей диалога; implicit — с интересами профиля и списком шумовых слов).
+`RagPipelineV3` (`rag_system/pipeline_v3.py`, `rag_type="modular_v3"`, зарегистрирован в `RAG_TYPE_INFO`
+и `rag_pipelines`, доступен в UI-селекторе через `/api/rag-types`) вызывает реврайтер **ровно один раз**
+и только при `needs_rewrite==True`, с `max_tokens=100` (`V3_REWRITE_MAX_TOKENS`); классификатор намерений
+в критическом пути не вызывается вообще. Fallback: rewriter недоступен / ошибка / пустой ответ →
+стратегия `naive`, используется оригинальный запрос, пайплайн не падает. Токены: 0% прироста для прямых
+запросов (naive-путь), ~+35-45% в худшем случае (1 rewrite × ~120-150 токенов) — целевое ≤50% соблюдено.
+
+Детальный разрез v3 (поток данных, 3 шаблона, trace «Помоги пожилым, но без физической работы»,
+анализ токенов, тесты) — [`specs/modular-rag-v3.md`](specs/modular-rag-v3.md).
+
 Фильтры `filters.tags` применяются на всех стратегиях; при пустом результате — fallback без фильтра и/или на `events`.
 `RAG_TYPE_INFO`: `naive`, `modular` (v1), `modular_v2`.
 

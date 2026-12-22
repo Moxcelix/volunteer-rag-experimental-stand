@@ -226,7 +226,9 @@ HTTP-ответ остаётся 200).
 ```json
 [
   {"id": "naive", "title": "Naive RAG", "description": "Запрос → эмбеддинг → поиск → LLM (без классификации намерения)"},
-  {"id": "modular", "title": "Modular RAG", "description": "Классификация намерения → анализ → rewrite → поиск → LLM"}
+  {"id": "modular", "title": "Modular RAG", "description": "Классификация намерения → анализ → rewrite → поиск → LLM"},
+  {"id": "modular_v2", "title": "Modular RAG v2", "description": "Rules-first намерение → naive / HyDE / query-rewriting → поиск → LLM"},
+  {"id": "modular_v3", "title": "Modular RAG v3", "description": "Эвристическая сборка промпта → один строгий LLM-реврайт (max_tokens=100, без классификатора) → векторный поиск по «чистому» запросу + fallback на оригинал → LLM"}
 ]
 ```
 

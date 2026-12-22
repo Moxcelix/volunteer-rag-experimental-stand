@@ -1,9 +1,9 @@
-"""Query rewriter — rewrites user query based on intent analysis."""
+"""Query rewriter — rewrites user query based on intent analysis (v2) or an external prompt (v3)."""
 
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from shared.llm_client import (
     DEFAULT_CHAT_MODEL,
@@ -14,7 +14,7 @@ from shared.llm_client import (
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """\
+SYSTEM_PROMPT = """
 Ты — система переписывания запросов для волонтёрской RAG-системы.
 Твоя задача — улучшить запрос пользователя на основе контекста, профиля и интересов.
 
@@ -30,7 +30,7 @@ SYSTEM_PROMPT = """\
 
 
 class QueryRewriter:
-    """Rewrites queries using LLM based on intent analysis and user profile."""
+    """Rewrites queries using LLM based on intent analysis (v2) or an external system prompt (v3)."""
 
     def __init__(self, api_key: Optional[str] = None) -> None:
         self._client = build_cloud_client(api_key, component="Query rewriting")
@@ -54,22 +54,11 @@ class QueryRewriter:
         query: str,
         reason: str,
         context: Optional[str] = None,
-        profile: Optional[dict] = None,
+        profile: Optional[Dict[str, Any]] = None,
         usage: Optional[TokenUsage] = None,
+        max_tokens: int = 200,
     ) -> str:
-        """
-        Rewrite a query based on the reason, context and user profile.
-
-        Args:
-            query: Original user query.
-            reason: Why rewrite is needed (from IntentAnalysis).
-            context: Additional context (dialogue history).
-            profile: Optional user profile dict {"interests": [...], "about": "..."}.
-            usage: Optional token usage accumulator.
-
-        Returns:
-            Rewritten query string.
-        """
+        """Rewrite a query based on reason, context and user profile (v2 path)."""
         if self._client is None:
             logger.info("Query rewriter not initialized, returning original query")
             return query
@@ -88,12 +77,57 @@ class QueryRewriter:
                 system_prompt=SYSTEM_PROMPT,
                 user_prompt=user_msg,
                 temperature=0.0,
-                max_tokens=500,
+                max_tokens=max_tokens,
                 usage=usage,
             )
-            rewritten = rewritten.strip() or query
-            logger.info("Query rewritten: %s → %s", query, rewritten[:100])
-            return rewritten
-        except Exception:
-            logger.exception("Query rewrite failed, using original query")
+        except Exception as exc:  # noqa: BLE001 - pipeline must survive rewriter failure
+            logger.warning("Query rewrite failed (%s), using original query", exc)
             return query
+
+        if not rewritten:
+            logger.warning("Empty rewrite answer, keeping original query")
+            return query.strip()
+
+        return rewritten.strip().strip("\"'“”` \n")
+
+    def rewrite_with_prompt(
+        self,
+        system_prompt: str,
+        query: str,
+        max_tokens: int = 100,
+        context: Optional[str] = None,
+        usage: Optional[TokenUsage] = None,
+    ) -> str:
+        """Rewrite using an externally built system prompt (used by v3 prompt assembler)."""
+        if self._client is None:
+            logger.info("Query rewriter not initialized, returning original query")
+            return query.strip()
+
+        tracker = usage or TokenUsage()
+        messages = [{"role": "system", "content": system_prompt}]
+        if context:
+            messages.append({"role": "user", "content": context})
+        messages.append({"role": "user", "content": "Перепиши запрос: " + str(query)})
+
+        try:
+            answer = chat_completion(
+                messages=messages,
+                temperature=0.0,
+                max_tokens=max_tokens,
+                model=DEFAULT_CHAT_MODEL,
+                usage=tracker,
+            )
+        except Exception as exc:  # noqa: BLE001 - pipeline must survive rewriter failure
+            logger.warning("Query rewrite (custom prompt) failed (%s), using original query", exc)
+            return query.strip()
+
+        if not answer:
+            logger.warning("Empty rewrite answer, keeping original query")
+            return query.strip()
+        answer = answer.strip().strip("\"'“”` \n")
+        if answer.startswith("```"):
+            answer = answer.strip("`").strip()
+        first_line = answer.splitlines()[0].strip() if answer else ""
+        if first_line and len(first_line) >= 3:
+            return first_line
+        return answer if answer else query.strip()

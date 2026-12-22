@@ -46,6 +46,7 @@ from profile_store import ProfileStore, UserProfile
 from rag_system.naive_pipeline import NaiveRagPipeline
 from rag_system.pipeline import RagPipeline
 from rag_system.pipeline_v2 import RagPipelineV2
+from rag_system.pipeline_v3 import RagPipelineV3
 from rag_system.registry import RAG_TYPE_INFO
 from shared.llm_client import TokenUsage
 
@@ -78,6 +79,13 @@ rag_pipelines = {
         vector_store=vector_db,
     ),
     "modular_v2": RagPipelineV2(
+        api_key=os.getenv("CLOUD_API_KEY"),
+        qdrant_url=os.getenv("QDRANT_URL"),
+        event_store=store,
+        embedding_client=embedding_client,
+        vector_store=vector_db,
+    ),
+    "modular_v3": RagPipelineV3(
         api_key=os.getenv("CLOUD_API_KEY"),
         qdrant_url=os.getenv("QDRANT_URL"),
         event_store=store,
