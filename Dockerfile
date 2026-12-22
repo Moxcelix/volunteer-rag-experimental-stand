@@ -10,7 +10,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY intent_classifier/ ./intent_classifier/
 COPY event_store/ ./event_store/
 COPY chat_store/ ./chat_store/
+COPY profile_store/ ./profile_store/
 COPY rag_system/ ./rag_system/
+COPY benchmark/ ./benchmark/
+COPY shared/ ./shared/
 COPY static/ ./static/
 COPY server.py .
 

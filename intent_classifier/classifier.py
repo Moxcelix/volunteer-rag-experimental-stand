@@ -5,12 +5,20 @@ Handles intent classification for single and multi-turn dialogues.
 
 from __future__ import annotations
 
-import json
 import logging
-import os
-from typing import Sequence
+from typing import Optional, Sequence
 
+from shared.llm_client import (
+    DEFAULT_CHAT_MODEL,
+    TokenUsage,
+    build_cloud_client,
+    chat_completion,
+)
+from shared.text_utils import format_dialogue_history, strip_code_fences
+
+from .features import extract_intent_features
 from .intent import CompositeUserIntent, IntentClassificationResult
+from .resolver import resolve_intent
 
 logger = logging.getLogger(__name__)
 
@@ -19,24 +27,39 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 CLASSIFICATION_SYSTEM_PROMPT = """\
-Правила заполнения полей:
-- is_in_scope: - is_in_scope = true ТОЛЬКО если пользователь хочет найти, изучить, получить рекомендацию или подать заявку на реальные сущности волонтёрской платформы (мероприятия, проекты, статьи, свой профиль/статистику). 
-- is_in_scope = false во всех остальных случаях, ДАЖЕ если в запросе упоминаются слова волонтёр , волонтёрство или добровольчество (например: просьба написать код, текст, стих, перевести, решить задачу, поговорить на общие темы).
-- target_entities: какие сущности из базы знаний нужны для ответа.
-Алгоритм выбора target_entities (можно выбрать несколько):
-  - ["article"] — вопросы, сфокусированные на процессе, инструкции или общем правиле. Ключевой вопрос пользователя: «Как сделать?», «Каков порядок действий?», «Какие правила?». Сюда относятся запросы на инструкцию по записи, подаче заявки, регистрации, даже если они связаны с событиями.
-  - ["event"] — вопросы, сфокусированные на поиске, рекомендациях или деталях конкретного мероприятия(-ий). Ключевой вопрос пользователя: «Что/где/когда происходит?», «Порекомендуй», «Какие есть».
-  - ["project"] — поиск проектов/фондов.
-  - ["user_profile"] — данные профиля, часы, статус заявок.
-  Может быть пустым списком [], если is_in_scope = false.
-- action_types: коммуникативная цель. Допустимые значения: "recommend", "list_browse", "explain_details", "register_apply". Может быть пустым списком [].
-- constraints.has_explicit_filters: есть ли явные фильтры (дата, город, возраст и т.п.).
-- constraints.has_exclusions: есть ли отрицания/исключения (кроме, без, не хочу и т.п.).
-- constraints.has_implicit_preferences: есть ли неявные интересы, которые нужно вывести из контекста.
-- context_dependencies.requires_dialogue_history: нужно ли смотреть историю диалога (анафора, ссылка на прошлое).
-- context_dependencies.requires_user_profile: true для личных данных профиля или запросов на рекомендацию ("порекомендуй", "подбери", "что мне подойдёт").
+Ты — классификатор запросов волонтёрской платформы. Сейчас база знаний — ВОЛОНТЁРСКИЕ МЕРОПРИЯТИЯ.
+Это fallback для неоднозначных запросов. Верни ТОЛЬКО валидный JSON, без markdown-обёрток и пояснений:
+{
+  "is_in_scope": true,
+  "target_entities": ["event"],
+  "action_types": ["recommend"],
+  "needs_query_rewrite": false,
+  "rewrite_reason": "",
+  "retrieval_strategy": "naive",
+  "filters": {"tags": []}
+}
 
-Верни ТОЛЬКО валидный JSON, без markdown-обёрток, без пояснений.
+Правила:
+- is_in_scope: true для запросов про волонтёрские мероприятия/проекты/статьи/профиль;
+  false для «напиши код/стих/текст», перевода, решения задач, общих разговоров.
+- target_entities: ["event"] по умолчанию; ["article"] только для явных вопросов «как оформить/правила/порядок»;
+  ["project"] для проектов/фондов; ["user_profile"] для профиля; [] для OOS.
+- action_types: "recommend", "list_browse", "explain_details", "register_apply".
+- needs_query_rewrite: true если запрос нужно переписать перед поиском:
+  * исключения/отрицания («кроме», «без», «не хочу», «не подходит») → rewrite_reason="recommend_with_exclusions";
+  * неявные предпочтения из профиля/контекста → "implicit_preferences";
+  * анафора/нужна история → "dialogue_history_required";
+  иначе false и "".
+- rewrite_reason: "", "implicit_preferences", "recommend_with_exclusions", "dialogue_history_required".
+- retrieval_strategy: "query_rewrite" если needs_query_rewrite=true; иначе "hyde" для размытых/общих запросов
+  без явного направления (например, «посоветуй что-нибудь интересное»); "naive" для прямых запросов с явной темой/направлением.
+- filters: {"tags": [...]} — только явные направления из запроса:
+  tag_eco_1: эко/экология/природа/уборка/посадка/переработка/мусор/батарейки/макулатура;
+  tag_soc_1: социальное/помощь людям, детям, пожилым, семьям, животным/приюты;
+  tag_evn_1: событийное/фестиваль/концерт/праздник/спорт/забег/лагерь/ярмарка/пикник;
+  tag_int_1: интеллектуальное/обучение/курс/лекция/программирование/робототехника/математика/карьера/финансы;
+  tag_don_1: донорство/сдать кровь/донор.
+  Если явного направления нет — [].
 """
 
 CLASSIFICATION_USER_TEMPLATE = """\
@@ -53,47 +76,26 @@ class GigaChatIntentClassifier:
 
     def __init__(
         self,
-        model_name: str = "GigaChat/GigaChat-4-708B-A41",
+        model_name: str = DEFAULT_CHAT_MODEL,
         access_token: str | None = None,
         temperature: float = 0.0,
-        strict_json: bool = True,
+        use_llm_fallback: bool = True,
     ) -> None:
         self.model_name = model_name
         self.temperature = temperature
-        self.strict_json = strict_json
-        self._client = self._build_client(access_token)
+        self.use_llm_fallback = use_llm_fallback
+        self._client = build_cloud_client(
+            access_token,
+            component="Intent classification",
+        )
 
     # -- internal helpers ---------------------------------------------------
-
-    def _build_client(self, access_token: str | None):
-        """Create OpenAI-compatible client for GigaChat via cloud.ru."""
-        try:
-            from openai import OpenAI
-        except ImportError:  # pragma: no cover
-            logger.warning(
-                "openai SDK not installed. Running in mock mode. "
-                "Install with: pip install openai"
-            )
-            return None
-
-        api_key = access_token or os.getenv("CLOUD_API_KEY")
-        if not api_key:
-            logger.warning("No CLOUD_API_KEY set. Classification will use mock mode.")
-            return None
-
-        return OpenAI(
-            api_key=api_key,
-            base_url="https://foundation-models.api.cloud.ru/v1",
-        )
 
     def _build_user_message(self, query: str, history: Sequence[tuple[str, str]] | None = None) -> str:
         """Build the user prompt, optionally including dialogue history."""
         history_context = ""
         if history:
-            lines = []
-            for role, content in history:
-                lines.append(f"{role}: {content}")
-            history_context = "История диалога:\n" + "\n".join(lines) + "\n"
+            history_context = "История диалога:\n" + format_dialogue_history(history) + "\n"
 
         return CLASSIFICATION_USER_TEMPLATE.format(
             query=query,
@@ -102,14 +104,7 @@ class GigaChatIntentClassifier:
 
     def _parse_response(self, raw: str) -> CompositeUserIntent:
         """Parse LLM raw response into CompositeUserIntent."""
-        # Strip markdown code fences if present
-        cleaned = raw.strip()
-        if cleaned.startswith("```"):
-            lines = cleaned.splitlines()
-            # Remove first and last lines (fences)
-            cleaned = "\n".join(lines[1:-1])
-
-        return CompositeUserIntent.from_json(cleaned)
+        return CompositeUserIntent.from_json(strip_code_fences(raw))
 
     # -- public API ---------------------------------------------------------
 
@@ -117,67 +112,77 @@ class GigaChatIntentClassifier:
         self,
         query: str,
         history: Sequence[tuple[str, str]] | None = None,
+        usage: Optional[TokenUsage] = None,
     ) -> IntentClassificationResult:
         """
-        Classify user intent for a single query (optionally with history).
+        Classify user intent: deterministic rules first, LLM fallback only when
+        rules have no confident signal.
 
         Args:
             query: Current user message.
             history: Optional list of (role, content) tuples for dialogue context.
+            usage: Optional token usage accumulator.
 
         Returns:
             IntentClassificationResult with parsed intent.
         """
-        user_message = self._build_user_message(query, history)
-        logger.info(self.model_name)
+        features = extract_intent_features(query, history)
+        rules_intent = resolve_intent(features)
 
-        if self._client is None:
-            # Mock mode — return a default intent without calling API
-            logger.info("Mock mode: returning default intent for query: %s", query)
-            result = IntentClassificationResult(
-                intent=CompositeUserIntent(
-                    is_in_scope=False,
-                    target_entities=[],
-                    action_types=[],
-                ),
-                raw_response="{}",
+        if (
+            self._client is None
+            or not self.use_llm_fallback
+            or not features.needs_llm_fallback
+        ):
+            logger.info(
+                "Rules-first intent: in_scope=%s rewrite=%s (%s) tags=%s fallback=%s",
+                rules_intent.is_in_scope,
+                rules_intent.needs_query_rewrite,
+                rules_intent.rewrite_reason,
+                rules_intent.filters.tags,
+                features.needs_llm_fallback,
+            )
+            return IntentClassificationResult(
+                intent=rules_intent,
+                raw_response="",
                 model_name=self.model_name,
             )
-            return result
 
+        # Ambiguous query: ask LLM with a small flat schema, fall back to rules
+        # on any API / JSON failure instead of failing the whole request.
         try:
-            response = self._client.chat.completions.create(
+            user_message = self._build_user_message(query, history)
+            raw_response = chat_completion(
+                self._client,
                 model=self.model_name,
-                messages=[
-                    {"role": "system", "content": CLASSIFICATION_SYSTEM_PROMPT},
-                    {"role": "user", "content": user_message},
-                ],
+                system_prompt=CLASSIFICATION_SYSTEM_PROMPT,
+                user_prompt=user_message,
                 temperature=self.temperature,
-                max_tokens=2500,
+                max_tokens=800,
+                usage=usage,
             )
-
-            raw_response = ""
-            if response and response.choices:
-                raw_response = response.choices[0].message.content or ""
-
-            logger.info("GigaChat raw response: %s", raw_response)
-
+            logger.info("GigaChat fallback raw response: %s", raw_response)
             intent = self._parse_response(raw_response)
-
             return IntentClassificationResult(
                 intent=intent,
                 raw_response=raw_response,
                 model_name=self.model_name,
             )
-
-        except Exception as exc:
-            logger.error("Intent classification failed: %s", exc, exc_info=True)
-            raise
+        except Exception:
+            logger.exception(
+                "LLM fallback classification failed, using rule-based intent"
+            )
+            return IntentClassificationResult(
+                intent=rules_intent,
+                raw_response="",
+                model_name=self.model_name,
+            )
 
     def classify_batch(
         self,
         queries: Sequence[str],
         histories: Sequence[Sequence[tuple[str, str]] | None] | None = None,
+        usage: Optional[TokenUsage] = None,
     ) -> list[IntentClassificationResult]:
         """
         Batch classify multiple queries sequentially.
@@ -185,6 +190,7 @@ class GigaChatIntentClassifier:
         Args:
             queries: List of user queries.
             histories: Optional list of histories matching each query.
+            usage: Optional token usage accumulator.
 
         Returns:
             List of IntentClassificationResult.
@@ -194,6 +200,6 @@ class GigaChatIntentClassifier:
 
         results = []
         for query, history in zip(queries, histories):
-            result = self.classify(query, history)
+            result = self.classify(query, history, usage=usage)
             results.append(result)
         return results

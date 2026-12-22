@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from typing import Any, Dict, List, Optional
+
+from shared.llm_client import (
+    DEFAULT_CHAT_MODEL,
+    TokenUsage,
+    build_cloud_client,
+    chat_completion,
+)
+from shared.text_utils import strip_code_fences
 
 logger = logging.getLogger(__name__)
 
@@ -46,24 +53,7 @@ class ResponseGenerator:
     """Generates final response using LLM with retrieved context."""
 
     def __init__(self, api_key: Optional[str] = None) -> None:
-        self._client = self._build_client(api_key)
-
-    def _build_client(self, api_key: Optional[str]):
-        try:
-            from openai import OpenAI
-        except ImportError:
-            logger.warning("openai SDK not installed. Response generation disabled.")
-            return None
-
-        key = api_key or os.getenv("CLOUD_API_KEY")
-        if not key:
-            logger.warning("No CLOUD_API_KEY set. Response generation disabled.")
-            return None
-
-        return OpenAI(
-            api_key=key,
-            base_url="https://foundation-models.api.cloud.ru/v1",
-        )
+        self._client = build_cloud_client(api_key, component="Response generation")
 
     def generate(
         self,
@@ -71,6 +61,7 @@ class ResponseGenerator:
         retrieved_docs: List[Dict[str, Any]],
         target_entities: List[str],
         action_types: List[str],
+        usage: Optional[TokenUsage] = None,
     ) -> Dict[str, Any]:
         """
         Generate a response using LLM with retrieved context.
@@ -80,13 +71,14 @@ class ResponseGenerator:
             retrieved_docs: List of retrieved documents from retriever.
             target_entities: Intent target entities.
             action_types: Intent action types.
+            usage: Optional token usage accumulator.
 
         Returns:
             Dict with text, events, intent_detected.
         """
         if self._client is None:
             logger.info("Response generator not initialized, returning fallback")
-            return self._fallback_response(query, retrieved_docs, target_entities, action_types)
+            return self._fallback_response(query, retrieved_docs)
 
         # Build context from retrieved documents
         context = self._build_context(retrieved_docs)
@@ -99,22 +91,25 @@ class ResponseGenerator:
         )
 
         try:
-            response = self._client.chat.completions.create(
-                model="GigaChat/GigaChat-4-708B-A41",
-                messages=[
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": user_message},
-                ],
+            raw = chat_completion(
+                self._client,
+                model=DEFAULT_CHAT_MODEL,
+                system_prompt=SYSTEM_PROMPT,
+                user_prompt=user_message,
                 temperature=0.0,
                 max_tokens=2500,
+                usage=usage,
             )
-            raw = response.choices[0].message.content or "{}"
-            result = self._parse_response(raw)
-            logger.info("Response generated: text=%s, events=%d", result["text"][:50], len(result.get("events", [])))
+            result = self._parse_response(raw or "{}")
+            logger.info(
+                "Response generated: text=%s, events=%d",
+                result["text"][:50],
+                len(result.get("events", [])),
+            )
             return result
         except Exception:
             logger.exception("Response generation failed, using fallback")
-            return self._fallback_response(query, retrieved_docs, target_entities, action_types)
+            return self._fallback_response(query, retrieved_docs)
 
     def _build_context(self, docs):
         if not docs:
@@ -138,11 +133,7 @@ class ResponseGenerator:
     @staticmethod
     def _parse_response(raw: str) -> Dict[str, Any]:
         """Parse LLM response into RagResponse dict."""
-        cleaned = raw.strip()
-        if cleaned.startswith("```"):
-            lines = cleaned.splitlines()
-            cleaned = "\n".join(lines[1:-1])
-
+        cleaned = strip_code_fences(raw)
         try:
             data = json.loads(cleaned)
             # Validate required fields
@@ -163,11 +154,9 @@ class ResponseGenerator:
     def _fallback_response(
         query: str,
         docs: List[Dict[str, Any]],
-        target_entities: List[str],
-        action_types: List[str],
     ) -> Dict[str, Any]:
         """Fallback response when LLM is unavailable."""
-        total_docs = sum(len(d.get("documents", [])) for d in docs) if docs else 0
+        total_docs = len(docs)
         if total_docs > 0:
             return {
                 "text": f"По вашему запросу «{query[:80]}» найдено {total_docs} документов. "
